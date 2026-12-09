@@ -1,0 +1,80 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//SACE//sace-bot//FA
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:تقویم انجمن علمی مهندسی کامپیوتر
+X-WR-TIMEZONE:Asia/Tehran
+X-PUBLISHED-TTL:PT6H
+BEGIN:VEVENT
+UID:5149e7471ace8d1f@sace-bot
+DTSTAMP:20261220T143000Z
+DTSTART:20261220T143000Z
+DTEND:20261220T163000Z
+SUMMARY:کارگاه گیت و گیت هاب
+CATEGORIES:کارگاه
+DESCRIPTION:آشنایی عملی با گیت، شاخهها و همکار
+ ی روی گیت هاب.\nنوع: کارگاه\nمکان: سالن سمی
+ نار
+LOCATION:سالن سمینار
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:کارگاه گیت و گیت هاب
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:کارگاه گیت و گیت هاب
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:9d1434c0dff47df2@sace-bot
+DTSTAMP:20261227T140000Z
+DTSTART:20261227T140000Z
+DTEND:20261227T153000Z
+SUMMARY:جلسه معرفی انجمن و مسیرهای یادگیری
+CATEGORIES:جلسه
+DESCRIPTION:معرفی اعضا، برنامه ترم و نحوه مشار
+ کت در پروژهها.\nنوع: جلسه\nمکان: اتاق ۲۰۴
+LOCATION:اتاق ۲۰۴
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:جلسه معرفی انجمن و مسیرهای یادگیری
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:جلسه معرفی انجمن و مسیرهای یادگیری
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:597209c3828d6b78@sace-bot
+DTSTAMP:20270420T153000Z
+DTSTART:20270420T153000Z
+DTEND:20270420T170000Z
+SUMMARY:سخنرانی: هوش مصنوعی و آینده مهندسی نر
+ م افزار
+CATEGORIES:سخنرانی
+DESCRIPTION:مروری بر کاربردهای عملی هوش مصنوعی
+  در چرخه توسعه نرمافزار.\nنوع: سخنرانی\nمک
+ ان: تالار اصلی
+LOCATION:تالار اصلی
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:سخنرانی: هوش مصنوعی و آینده مهندسی 
+ نرم افزار
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:سخنرانی: هوش مصنوعی و آینده مهندسی 
+ نرم افزار
+END:VALARM
+END:VEVENT
+END:VCALENDAR

@@ -1,0 +1,31 @@
+name: SACE daily digest (no host)
+
+on:
+  schedule:
+    # 06:00 UTC = 09:30 Tehran. Change to taste.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Send digest + due reminders
+        env:
+          ADAPTERS: ${{ vars.ADAPTERS || 'bale' }}
+          BALE_TOKEN: ${{ secrets.BALE_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          EITAA_TOKEN: ${{ secrets.EITAA_TOKEN }}
+          EITAA_CHAT_ID: ${{ secrets.EITAA_CHAT_ID }}
+          ANNOUNCE_CHAT_ID: ${{ vars.ANNOUNCE_CHAT_ID || '' }}
+          DIGEST_DAYS: ${{ vars.DIGEST_DAYS || '7' }}
+        run: |
+          PYTHONPATH=src python3 -m sacebot doctor
+          PYTHONPATH=src python3 -m sacebot once

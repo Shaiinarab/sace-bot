@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'self' https://*.bale.ai https://web.telegram.org; object-src 'none'">
+  <title>تقویم انجمن | SACE</title>
+  <!-- بله: این اسکریپت باید قبل از هر اسکریپت دیگری در head بیاید -->
+  <script src="https://tapi.bale.ai/miniapp.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #f6f5f2;
+      --surface: #ffffff;
+      --text: #1c1c1b;
+      --muted: #66635d;
+      --line: #e5e2dc;
+      --accent: #00875a;
+      --accent-text: #ffffff;
+      --shadow: 0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.05);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141514; --surface: #1e201e; --text: #f2f1ed; --muted: #aaa69e;
+        --line: #30332f; --accent: #00b894; --accent-text: #08221a;
+        --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: Tahoma, "Noto Sans Persian", Vazirmatn, system-ui, sans-serif;
+      line-height: 1.7; -webkit-font-smoothing: antialiased;
+      padding: env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom));
+    }
+    .wrap { max-width: 680px; margin: 0 auto; }
+    header { padding: 24px 0 12px; }
+    .eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--muted); margin: 0 0 6px; }
+    h1 { font-size: 26px; line-height: 1.3; margin: 0 0 8px; }
+    .lead { color: var(--muted); margin: 0; font-size: 14px; }
+    .badge {
+      display: inline-block; font-size: 12px; padding: 2px 10px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--line); color: var(--muted); margin-top: 10px;
+    }
+    .section-title { font-size: 15px; margin: 26px 0 12px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+      padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow);
+    }
+    .card h2 { font-size: 17px; margin: 0 0 8px; }
+    .meta { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+    .desc { font-size: 14px; margin: 0; }
+    .tag {
+      display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 6px;
+      background: var(--accent); color: var(--accent-text); margin-left: 6px;
+    }
+    a { color: var(--accent); }
+    button {
+      font: inherit; cursor: pointer; border: 0; border-radius: 12px;
+      padding: 12px 18px; background: var(--accent); color: var(--accent-text);
+      width: 100%; min-height: 48px;
+    }
+    button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .actions { margin-top: 18px; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 10px; text-align: center; }
+    .empty { text-align: center; color: var(--muted); padding: 32px 12px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <p class="eyebrow">SACE / COMPUTER ENGINEERING</p>
+      <h1>تقویم رویدادهای انجمن</h1>
+      <p class="lead">رویدادها و کارگاههای پیش رو را در یک جا ببینید.</p>
+      <span class="badge" id="env-badge">در حال بارگذاری…</span>
+    </header>
+
+    <h2 class="section-title">رویدادهای پیش رو</h2>
+    <div id="events" aria-live="polite">
+      <div class="empty">در حال خواندن تقویم…</div>
+    </div>
+
+    <div class="actions">
+      <button id="send" type="button">ارسال پیام به ربات</button>
+      <p class="note" id="note">در بله و تلگرام، پیام مستقیم به ربات ارسال میشود.</p>
+    </div>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+    var ENV = 'plain';
+    var app = null;
+    if (window.Bale && window.Bale.WebApp) { ENV = 'bale'; app = window.Bale.WebApp; }
+    else if (window.Telegram && window.Telegram.WebApp) { ENV = 'telegram'; app = window.Telegram.WebApp; }
+
+    var badge = document.getElementById('env-badge');
+    badge.textContent = ENV === 'bale' ? 'درون بله' : ENV === 'telegram' ? 'درون تلگرام' : 'مرورگر عادی';
+
+    if (app) {
+      try {
+        if (app.themeParams) {
+          if (app.themeParams.bg_color) document.documentElement.style.setProperty('--bg', app.themeParams.bg_color);
+          if (app.themeParams.text_color) document.documentElement.style.setProperty('--text', app.themeParams.text_color);
+          if (app.themeParams.button_color) document.documentElement.style.setProperty('--accent', app.themeParams.button_color);
+          if (app.themeParams.button_text_color) document.documentElement.style.setProperty('--accent-text', app.themeParams.button_text_color);
+        }
+        if (app.setHeaderColor && app.themeParams && app.themeParams.bg_color) app.setHeaderColor(app.themeParams.bg_color);
+        app.ready();
+        app.expand();
+      } catch (e) { /* older clients: degrade gracefully */ }
+    }
+
+    var MONTHS = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+    var OFFSETS = [0,31,59,90,120,151,181,212,243,273,304,334];
+    function toFa(n) { return String(n).replace(/[0-9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; }); }
+    function jalali(iso) {
+      var p = iso.split('-').map(Number), y = p[0], m = p[1], d = p[2];
+      var y2 = y + (m > 2 ? 1 : 0);
+      var days = 355666 + 365*y + Math.floor((y2+3)/4) - Math.floor((y2+99)/100) + Math.floor((y2+399)/400) + d + OFFSETS[m-1];
+      var jy = -1595 + 33*Math.floor(days/12053);
+      days %= 12053;
+      jy += 4*Math.floor(days/1461);
+      days %= 1461;
+      if (days > 365) { jy += Math.floor((days-1)/365); days = (days-1)%365; }
+      var jm, jd;
+      if (days < 186) { jm = 1 + Math.floor(days/31); jd = 1 + days%31; }
+      else { days -= 186; jm = 7 + Math.floor(days/30); jd = 1 + days%30; }
+      return toFa(jd) + ' ' + MONTHS[jm-1] + ' ' + toFa(jy);
+    }
+
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+    }); }
+    function render(events) {
+      var host = document.getElementById('events');
+      if (!events || !events.length) { host.innerHTML = '<div class="empty">رویدادی ثبت نشده است.</div>'; return; }
+      host.innerHTML = events.map(function (e) {
+        var html = '<article class="card"><h2>' + esc(e.title) +
+          (e.kind ? '<span class="tag">' + esc(e.kind) + '</span>' : '') + '</h2>' +
+          '<p class="meta">🗓 ' + esc(e.jalali || jalali(e.date)) + ' — ' + toFa((e.time || '00:00').slice(0,5)) + '</p>';
+        if (e.location) html += '<p class="meta">📍 ' + esc(e.location) + '</p>';
+        if (e.description) html += '<p class="desc">' + esc(e.description) + '</p>';
+        if (e.url) html += '<p class="meta"><a href="' + esc(e.url) + '" target="_blank" rel="noopener">لینک رویداد ↗</a></p>';
+        return html + '</article>';
+      }).join('');
+    }
+
+    function fallbackEvents() {
+      var node = document.getElementById('embedded-events');
+      if (!node) return [];
+      try { return (JSON.parse(node.textContent).events) || []; }
+      catch (e) { return []; }
+    }
+
+    fetch('./events.json', {cache: 'no-store'})
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+      .then(function (data) { render(data.events || []); })
+      .catch(function () { render(fallbackEvents()); });
+
+    document.getElementById('send').addEventListener('click', function () {
+      var payload = JSON.stringify({action: 'hello', source: ENV});
+      if (ENV === 'bale' || ENV === 'telegram') {
+        try { app.sendData(payload); }
+        catch (e) { document.getElementById('note').textContent = 'ارسال داده در این نسخه پشتیبانی نمیشود.'; }
+      } else {
+        document.getElementById('note').textContent = 'برای ارسال پیام، ربات را در بله یا تلگرام باز کنید.';
+      }
+    });
+  })();
+  </script>
+  <script type="application/json" id="embedded-events">{"events":[]}</script>
+</body>
+</html>

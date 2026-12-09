@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Byte-compile
+        run: python3 -m compileall -q src
+
+      - name: Tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+
+      - name: Doctor
+        run: PYTHONPATH=src python3 -m sacebot doctor
+
+      # Unit tests stub the network, so nothing above can notice a wrong HTTP
+      # verb, a broken keyboard payload or a webhook secret that stopped being
+      # checked. This drives the real Handler on a real socket into a fake Bale
+      # API and asserts the 27 checks in the loop — no credentials needed.
+      - name: Message loop is intact
+        run: PYTHONPATH=src python3 scripts/verify-live.py
+
+      # The derived artifacts (web/events.json, web/calendar.ics, and the
+      # SACE-calendar `schedule` block) are committed. If someone edits
+      # config/events.json and forgets to re-run `sync`, this fails — which is
+      # the whole point: a stale published calendar is a student at the wrong
+      # room. The association calendar is a separate checkout, so that bridge
+      # reports "skipped" here and is verified in its own repository.
+      - name: Artifacts are in sync with the canonical file
+        run: PYTHONPATH=src python3 -m sacebot check

@@ -1,0 +1,266 @@
+"""Command line entrypoint: poll | once | webhook | doctor | send | setwebhook | export-web."""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+from pathlib import Path
+
+from . import __version__
+from .clock import fa_number, format_clock, format_jalali
+from .config import ROOT, Settings
+from .dispatcher import Dispatcher
+from .events import format_digest, load_events, upcoming
+from .messaging import build_adapters
+from .poller import run_forever
+from .webhook import run_server
+
+log = logging.getLogger("sacebot")
+
+
+def context(settings: Settings) -> tuple[list, list, Dispatcher]:
+    adapters = build_adapters(settings)
+    events = load_events(settings.events_path)
+    return adapters, events, Dispatcher(adapters, events, settings)
+
+
+def cmd_poll(args, settings: Settings) -> int:
+    adapters, events, dispatcher = context(settings)
+    if not adapters:
+        print("هیچ adapters فعالی وجود ندارد. .env را بررسی کنید.", file=sys.stderr)
+        return 2
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    run_forever(adapters, dispatcher, settings, stop=stop)
+    return 0
+
+
+def cmd_once(args, settings: Settings) -> int:
+    adapters, events, dispatcher = context(settings)
+    digest = format_digest(upcoming(events, days=settings.digest_days), days=settings.digest_days)
+    sent = dispatcher.broadcast(digest)
+    reminders = dispatcher.run_reminders()
+    print(f"digest sent to {sent} channel(s); {reminders} reminder(s) fired")
+    return 0
+
+
+def cmd_send(args, settings: Settings) -> int:
+    _adapters, _events, dispatcher = context(settings)
+    sent = dispatcher.broadcast(args.text)
+    print(f"sent to {sent} channel(s)")
+    return 0
+
+
+def cmd_webhook(args, settings: Settings) -> int:
+    if not settings.webhook_secret:
+        print("WEBHOOK_SECRET must be set — refusing to start an open webhook.", file=sys.stderr)
+        return 2
+    _adapters, _events, dispatcher = context(settings)
+    run_server(settings, dispatcher, host=args.host, port=args.port)
+    return 0
+
+
+def cmd_doctor(args, settings: Settings) -> int:
+    enabled = ", ".join(settings.adapters) or "-"
+    missing = settings.missing_credentials()
+    print(f"sace-bot {__version__}")
+    print(f"  adapters configured : {enabled}")
+    print(f"  missing credentials : {', '.join(missing) if missing else 'none'}")
+    print(f"  events file         : {settings.events_path} "
+          f"({'ok' if settings.events_path.exists() else 'MISSING'})")
+    events = load_events(settings.events_path)
+    print(f"  events loaded       : {len(events)}")
+    for event in upcoming(events, days=60, limit=3):
+        start = event.start()
+        print(f"    - {format_jalali(start)} {format_clock(start)} — {event.title}")
+    print(f"  admin ids           : {fa_number(len(settings.admin_ids))}")
+    print(f"  web app url         : {settings.web_app_url or '(not set)'}")
+    print(f"  webhook secret      : {'set' if settings.webhook_secret else 'not set'}")
+    print(f"  state dir writable  : {'yes' if os.access(settings.state_dir.parent, os.W_OK) else 'no'}")
+    if args.network:
+        adapters, _, _ = context(settings)
+        for adapter in adapters:
+            if hasattr(adapter, "get_me"):
+                try:
+                    me = adapter.get_me()
+                    print(f"  {adapter.name} getMe   : @{me.get('username', '?')}")
+                except Exception as exc:  # noqa: BLE001
+                    print(f"  {adapter.name} getMe   : FAILED ({type(exc).__name__})")
+    return 0 if events else 1
+
+
+def cmd_setwebhook(args, settings: Settings) -> int:
+    adapters, _, _ = context(settings)
+    if not adapters:
+        print("no adapters configured", file=sys.stderr)
+        return 2
+    ok = True
+    for adapter in adapters:
+        url = args.url or f"{settings.webhook_base_url}/webhook/{adapter.name}"
+        if not url or not url.startswith("https://"):
+            print(f"{adapter.name}: need an HTTPS URL (--url or WEBHOOK_BASE_URL)", file=sys.stderr)
+            ok = False
+            continue
+        if adapter.name == "bale" and settings.webhook_secret:
+            url = f"{url}?secret={settings.webhook_secret}"
+        try:
+            adapter.set_webhook(url, settings.webhook_secret)
+            print(f"{adapter.name}: webhook registered")
+        except Exception as exc:  # noqa: BLE001
+            print(f"{adapter.name}: failed ({type(exc).__name__})", file=sys.stderr)
+            ok = False
+    return 0 if ok else 1
+
+
+def cmd_export_web(args, settings: Settings) -> int:
+    from .webhook import _web_event
+    events = load_events(settings.events_path)
+    out = getattr(args, "out", None) or (ROOT / "web" / "events.json")
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
+        json.dumps({"events": [_web_event(e) for e in events]},
+                   ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print(f"wrote {len(events)} events to {out}")
+    return 0
+
+
+def cmd_export_ics(args, settings: Settings) -> int:
+    """Write the subscribable calendar next to events.json.
+
+    Both files come from one source (config/events.json), so a GitHub Pages
+    directory can publish the page, the JSON and the .ics together.
+    """
+    from .ical import build_calendar
+    events = load_events(settings.events_path)
+    out = Path(getattr(args, "out", None) or (ROOT / "web" / "calendar.ics"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(build_calendar(events).encode("utf-8"))
+    print(f"wrote {len(events)} events to {out}")
+    return 0
+
+
+def _bridges(settings: Settings, calendar: str = ""):
+    from . import sync
+    events = load_events(settings.events_path)
+    return sync, events, sync.build_bridges(ROOT, events, Path(calendar) if calendar else None)
+
+
+def _offenders(sync, events, bridges) -> list[tuple]:
+    """Events that violate the association's own blackout policy."""
+    for bridge in bridges:
+        if bridge.name.endswith("calendar.json") and bridge.path.exists():
+            windows = sync.blackout_windows(bridge.path.read_text(encoding="utf-8"))
+            if windows:
+                return sync.events_in_blackout(events, windows)
+    return []
+
+
+def cmd_sync(args, settings: Settings) -> int:
+    """Regenerate every derived artifact from config/events.json."""
+    sync, events, bridges = _bridges(settings, getattr(args, "calendar", ""))
+    offenders = _offenders(sync, events, bridges)
+    if offenders and not getattr(args, "force", False):
+        print("refusing to publish events inside a blackout window:", file=sys.stderr)
+        for event, window in offenders:
+            print(f"  {event.date} {event.id} is inside {window}", file=sys.stderr)
+        print("  (--force overrides; the policy lives in SACE-calendar/calendar.json)",
+              file=sys.stderr)
+        return 1
+
+    for name, status in sync.sync(bridges, events):
+        print(f"  {status:8} {name}")
+    print(f"synced {len(events)} event(s)")
+    return 0
+
+
+def cmd_check(args, settings: Settings) -> int:
+    """Fail when a published artifact has drifted from the canonical file."""
+    sync, events, bridges = _bridges(settings, getattr(args, "calendar", ""))
+    results = sync.check(bridges, events)
+    offenders = _offenders(sync, events, bridges)
+
+    bad = 0
+    for name, status, detail in results:
+        print(f"  {status:8} {name} {detail}")
+        if status in ("drift", "missing"):
+            bad += 1
+    for event, window in offenders:
+        print(f"  {'blackout':8} {event.id} ({event.date}) falls inside {window}")
+        bad += 1
+
+    if bad:
+        print(f"\n{bad} problem(s). Run `sacebot sync` to regenerate, then commit.")
+        return 1
+    print("\nall artifacts in sync; no event inside a blackout window")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="sacebot", description="SACE Telegram/Bale bot")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("poll", help="long polling (Mint / Termux)")
+    sub.add_parser("once", help="send one digest + due reminders (cron / GitHub Actions)")
+
+    webhook = sub.add_parser("webhook", help="webhook + Mini App HTTP server (cloud)")
+    webhook.add_argument("--host", default="0.0.0.0")
+    webhook.add_argument("--port", type=int, default=443)
+
+    doctor = sub.add_parser("doctor", help="offline configuration check")
+    doctor.add_argument("--network", action="store_true", help="also call getMe on live bots")
+
+    send = sub.add_parser("send", help="broadcast a one-off message")
+    send.add_argument("text")
+
+    setwh = sub.add_parser("setwebhook", help="register webhook URLs")
+    setwh.add_argument("--url", default="")
+
+    export = sub.add_parser("export-web", help="write web/events.json for static hosting")
+    export.add_argument("--out", default="")
+
+    export_ics = sub.add_parser(
+        "export-ics", help="write web/calendar.ics (subscribe-once calendar feed)")
+    export_ics.add_argument("--out", default="")
+
+    sync_parser = sub.add_parser(
+        "sync", help="regenerate every derived artifact from config/events.json")
+    sync_parser.add_argument("--calendar", default="",
+                             help="path to SACE-calendar/calendar.json")
+    sync_parser.add_argument("--force", action="store_true",
+                             help="publish even if an event lands in a blackout window")
+
+    check_parser = sub.add_parser(
+        "check", help="fail if a published artifact drifted from the canonical file")
+    check_parser.add_argument("--calendar", default="",
+                              help="path to SACE-calendar/calendar.json")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    settings = Settings.load()
+    return {
+        "poll": cmd_poll,
+        "once": cmd_once,
+        "send": cmd_send,
+        "webhook": cmd_webhook,
+        "doctor": cmd_doctor,
+        "setwebhook": cmd_setwebhook,
+        "export-web": cmd_export_web,
+        "export-ics": cmd_export_ics,
+        "sync": cmd_sync,
+        "check": cmd_check,
+    }[args.command](args, settings)

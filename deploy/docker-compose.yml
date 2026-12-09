@@ -1,0 +1,17 @@
+services:
+  sace-bot:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: sace-bot
+    env_file:
+      - ../.env
+    # Export SACE_COMMAND=webhook in your shell before running setup-cloud.sh.
+    command: python3 -m sacebot ${SACE_COMMAND:-poll}
+    volumes:
+      - ../state:/app/state
+      - ../config/events.json:/app/config/events.json:ro
+    ports:
+      # Needed only in webhook mode. Bale supports webhook ports 443 and 88.
+      - "443:443"
+    restart: unless-stopped
