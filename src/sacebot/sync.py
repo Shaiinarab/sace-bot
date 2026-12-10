@@ -147,9 +147,26 @@ class Bridge:
     optional: bool = False
 
 
+def find_calendar(root: Path) -> Path:
+    """Locate the association calendar from wherever this repo happens to sit.
+
+    The bot and the calendar are siblings under `association/` today, but they were
+    one level apart before, so search ancestors instead of hardcoding a depth: a
+    fixed `root.parent / "association"` turns into `association/association/...` the
+    moment either repo moves, and `sync` then silently reports the bridge as skipped.
+    """
+    for parent in root.parents:
+        for candidate in (parent / "association" / "SACE-calendar" / "calendar.json",
+                          parent / "SACE-calendar" / "calendar.json"):
+            if candidate.exists():
+                return candidate
+    # Nothing on disk yet: keep the current layout as the path to create next sync.
+    return root.parent / "association" / "SACE-calendar" / "calendar.json"
+
+
 def build_bridges(root: Path, events: list[Event],
                   calendar_path: Path | None = None) -> list[Bridge]:
-    calendar = calendar_path or (root.parent / "association" / "SACE-calendar" / "calendar.json")
+    calendar = calendar_path or find_calendar(root)
     return [
         Bridge("web/events.json", root / "web" / "events.json",
                lambda _existing, evs: render_events_json(evs)),
