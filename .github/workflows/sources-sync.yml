@@ -1,0 +1,85 @@
+name: sources-sync
+
+# Reads sace-hub and sace-calendar and reports what they currently say.
+#
+# This is the "actions" half of the pairing: GitHub Actions does the reading and
+# the validity check on a schedule, the Cloudflare Worker serves the same data
+# from the edge. Neither one writes back — a broken source shows up as a failed
+# job, not as silently wrong content.
+#
+# Note on schedules: GitHub's cron is UTC. 06:00 UTC is 09:30 Tehran, so the
+# morning run lands after the calendar's daily edit window rather than during it.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Upcoming window in days"
+        required: false
+        default: "14"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sources-sync
+  cancel-in-progress: false
+
+jobs:
+  read:
+    name: read hub + calendar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      HUB_SOURCE: https://shaiinarab.github.io/sace-hub/manifest.json
+      CALENDAR_SOURCE: https://shaiinarab.github.io/sace-calendar/calendar.json
+      DAYS: ${{ github.event.inputs.days || '14' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # No pip install on purpose: the bot is stdlib-only so it still runs on
+      # Termux and on a small server. A CI step that installs nothing cannot
+      # break because a package was yanked.
+      - name: Check the sources are readable and self-consistent
+        run: |
+          set -o pipefail
+          PYTHONPATH=src python3 -m sacebot sources \
+            --hub "$HUB_SOURCE" \
+            --calendar "$CALENDAR_SOURCE" \
+            --days "$DAYS" | tee sources.txt
+          PYTHONPATH=src python3 -m sacebot sources \
+            --hub "$HUB_SOURCE" \
+            --calendar "$CALENDAR_SOURCE" \
+            --days "$DAYS" --json > sources.json
+
+      - name: Keep the machine-readable snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sources-${{ github.run_number }}
+          path: |
+            sources.json
+            sources.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+      # Optional warm-up so the edge cache is hot for the next visitor. Skipped
+      # when no WORKER_URL repository variable is set, so the repo works before
+      # anyone deploys the Worker.
+      - name: Warm the edge cache
+        if: ${{ vars.WORKER_URL != '' }}
+        run: |
+          for route in programs calendar health; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+              "${{ vars.WORKER_URL }}/$route")
+            echo "$route -> $code"
+            [ "$code" = "200" ] || exit 1
+          done

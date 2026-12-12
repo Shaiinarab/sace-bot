@@ -156,12 +156,19 @@ def find_calendar(root: Path) -> Path:
     moment either repo moves, and `sync` then silently reports the bridge as skipped.
     """
     for parent in root.parents:
-        for candidate in (parent / "association" / "SACE-calendar" / "calendar.json",
+        # Both spellings are checked on purpose. The directory is `sace-calendar`
+        # today but was `SACE-calendar` before; a case-sensitive filesystem does
+        # not match them, and the bridge is optional, so a wrong casing failed
+        # *silently* — sync reported "skipped" forever and the calendar's
+        # schedule block was never updated.
+        for candidate in (parent / "association" / "sace-calendar" / "calendar.json",
+                          parent / "association" / "SACE-calendar" / "calendar.json",
+                          parent / "sace-calendar" / "calendar.json",
                           parent / "SACE-calendar" / "calendar.json"):
             if candidate.exists():
                 return candidate
     # Nothing on disk yet: keep the current layout as the path to create next sync.
-    return root.parent / "association" / "SACE-calendar" / "calendar.json"
+    return root.parent / "association" / "sace-calendar" / "calendar.json"
 
 
 def build_bridges(root: Path, events: list[Event],

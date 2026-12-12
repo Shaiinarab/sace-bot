@@ -73,6 +73,15 @@ class Settings:
 
     admin_ids: frozenset[int] = frozenset()
     digest_days: int = 7
+
+    # --- sources the bot reads (as opposed to writes) -----------------------
+    # Defaults point at the published GitHub Pages documents so a stock install
+    # works; both accept file:// paths so CI and tests stay offline.
+    hub_source_url: str = "https://shaiinarab.github.io/sace-hub/manifest.json"
+    calendar_source_url: str = "https://shaiinarab.github.io/sace-calendar/calendar.json"
+    sources_cache_dir: Path = field(default_factory=lambda: ROOT / "state" / "sources")
+    sources_ttl_seconds: int = 900
+    sources_offline: bool = False
     reminder_minutes: tuple[int, ...] = (1440, 60)
     reminder_window_minutes: int = 10
     poll_timeout: int = 10
@@ -113,6 +122,13 @@ class Settings:
             admin_panel_token=get("ADMIN_PANEL_TOKEN").strip(),
             admin_ids=_as_ints(get("ADMIN_IDS")),
             digest_days=_as_int(get("DIGEST_DAYS"), 7),
+            hub_source_url=get("HUB_SOURCE_URL").strip()
+            or "https://shaiinarab.github.io/sace-hub/manifest.json",
+            calendar_source_url=get("CALENDAR_SOURCE_URL").strip()
+            or "https://shaiinarab.github.io/sace-calendar/calendar.json",
+            sources_cache_dir=_path(get("SOURCES_CACHE_DIR"), "state/sources"),
+            sources_ttl_seconds=_as_int(get("SOURCES_TTL_SECONDS"), 900),
+            sources_offline=_as_bool(get("SOURCES_OFFLINE")),
             reminder_minutes=reminders or (1440, 60),
             reminder_window_minutes=_as_int(get("REMINDER_WINDOW_MINUTES"), 10),
             poll_timeout=_as_int(get("POLL_TIMEOUT"), 10),

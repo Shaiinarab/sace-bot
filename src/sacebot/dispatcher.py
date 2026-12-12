@@ -25,6 +25,7 @@ HELP = """🤖 ربات انجمن علمی مهندسی کامپیوتر
 /calendar — تقویم در مینیاپ
 /ics — اشتراک در تقویم گوشی
 /status — وضعیت GitHub Actions
+/programs — مسیرهای یادگیری درگاه (خوانده‌شده از manifest درگاه)
 /subscribe — انتخاب موضوع‌های مورد علاقه
 /mytracks — موضوع‌های من
 /stop — قطع اشتراک
@@ -152,6 +153,7 @@ class Dispatcher:
             "/stop": self._cmd_stop,
             "/ping": self._cmd_ping,
             "/status": self._cmd_status,
+            "/programs": self._cmd_programs,
             "/broadcast": self._cmd_broadcast,
         }
         handler = handlers.get(command)
@@ -161,6 +163,38 @@ class Dispatcher:
             self.reply(incoming, "دستور نامشخص است. /help را ببینید.")
         else:
             self.reply(incoming, "برای دیدن دستورها /help را بفرستید.")
+
+    def _cmd_programs(self, incoming: IncomingMessage, text: str) -> None:
+        """List the hub's learning paths.
+
+        Read from the hub manifest rather than a hardcoded list: a path added to
+        the portal should appear here without a bot release, and a path removed
+        should stop being advertised. Failures are reported as a plain message —
+        a chat command must never surface a traceback.
+        """
+        from .sources import SourceError, base_url, programs, read_source
+
+        try:
+            manifest = read_source(
+                self.settings.hub_source_url,
+                ttl_seconds=self.settings.sources_ttl_seconds,
+                cache_dir=self.settings.sources_cache_dir,
+                offline=self.settings.sources_offline,
+            )
+        except SourceError as exc:
+            self.reply(incoming, f"فهرست مسیرها در دسترس نیست: {exc}")
+            return
+
+        items = programs(manifest, base_url(self.settings.hub_source_url))
+        if not items:
+            self.reply(incoming, "مسیری در درگاه ثبت نشده است.")
+            return
+
+        lines = ["مسیرهای یادگیری درگاه:"]
+        for program in items:
+            lines.append(f"• {program.title} — {program.url}" if program.url
+                         else f"• {program.title}")
+        self.reply(incoming, "\n".join(lines))
 
     def _handle_callback(self, incoming: IncomingMessage) -> None:
         adapter = self._adapter(incoming.adapter)

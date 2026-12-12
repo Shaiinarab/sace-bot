@@ -1,0 +1,31 @@
+# Cloudflare Worker in front of the hub and the calendar.
+#
+# Deploy (needs a Cloudflare account and `wrangler login`):
+#   cd worker && npx wrangler deploy
+#
+# CI deploys it only when CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID secrets
+# exist (see .github/workflows/deploy-worker.yml). Without them the workflow
+# skips instead of failing — a red X on every push trains people to ignore CI.
+
+name = "sace-sources"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+
+# Variables are non-secret and safe to commit. Override per environment in the
+# dashboard if the Pages domain ever changes.
+[vars]
+HUB_SOURCE = "https://shaiinarab.github.io/sace-hub/manifest.json"
+CALENDAR_SOURCE = "https://shaiinarab.github.io/sace-calendar/calendar.json"
+CACHE_TTL_SECONDS = "900"
+
+[observability]
+enabled = true
+
+# Warm the edge cache every 30 minutes; requests then rarely touch Pages.
+[triggers]
+crons = ["*/30 * * * *"]
+
+# Uncomment to serve on a custom hostname instead of workers.dev.
+# [[routes]]
+# pattern = "sace-sources.example.org/*"
+# zone_name = "example.org"

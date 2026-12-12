@@ -258,6 +258,76 @@ def cmd_check(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_sources(args, settings: Settings) -> int:
+    """Read the hub manifest and the calendar; report problems, publish nothing.
+
+    Deliberately read-only. `sync` writes towards those repos and refuses to ship
+    an event inside a blackout window; `sources` is the opposite direction — it is
+    how the bot learns what the portal and the calendar currently say, and it must
+    never be able to change them.
+    """
+    from .sources import (SourceError, proposals, read_source, schedule_rows,
+                          summary, upcoming, verify_calendar, verify_cross,
+                          verify_manifest)
+
+    hub_url = getattr(args, "hub", "") or settings.hub_source_url
+    calendar_url = getattr(args, "calendar", "") or settings.calendar_source_url
+    offline = getattr(args, "offline", False) or settings.sources_offline
+
+    def read(url: str) -> dict:
+        return read_source(
+            url,
+            ttl_seconds=settings.sources_ttl_seconds,
+            cache_dir=settings.sources_cache_dir,
+            offline=offline,
+        )
+
+    try:
+        hub = read(hub_url)
+        calendar = read(calendar_url)
+    except SourceError as exc:
+        print(f"source error: {exc}", file=sys.stderr)
+        return 2
+
+    problems = (verify_manifest(hub) + verify_calendar(calendar)
+                + verify_cross(hub, calendar))
+    report = summary(hub, calendar)
+    week = getattr(args, "days", 7)
+    upcoming_slots = upcoming(calendar, days=week)
+
+    if getattr(args, "json", False):
+        payload = dict(report)
+        payload["problems"] = problems
+        payload["upcoming"] = [p.__dict__ for p in upcoming_slots]
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 1 if problems else 0
+
+    print(f"hub      {hub_url}")
+    print(f"  files      {report['hub']['files']} (declared {report['hub']['declared_files']})")
+    print(f"  programs   {len(report['hub']['programs'])}")
+    for program in report["hub"]["programs"]:
+        print(f"    - {program['title']:<24} {program['path']}")
+
+    print(f"calendar {calendar_url}")
+    print(f"  events           {report['calendar']['events']}")
+    print(f"  proposed slots   {report['calendar']['proposed_slots']} (none are scheduled dates)")
+    print(f"  schedule rows    {report['calendar']['schedule_rows']}")
+    print(f"  updated_at       {report['calendar']['updated_at']}")
+
+    if upcoming_slots:
+        print(f"\nپیشنهادهای {week} روز آینده ({len(upcoming_slots)}):")
+        for slot in upcoming_slots:
+            print(f"  {slot.gregorian} {slot.start_local}  {slot.title}  [{slot.status}]")
+
+    if problems:
+        print(f"\n{len(problems)} problem(s):")
+        for problem in problems:
+            print(f"  - {problem}")
+        return 1
+    print("\nsources consistent: manifest self-consistent, every Jalali date matches its Gregorian, no slot inside the blackout")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sacebot", description="SACE Telegram/Bale bot")
     parser.add_argument("--version", action="version", version=__version__)
@@ -309,6 +379,19 @@ def build_parser() -> argparse.ArgumentParser:
         "check", help="fail if a published artifact drifted from the canonical file")
     check_parser.add_argument("--calendar", default="",
                               help="path to SACE-calendar/calendar.json")
+
+    sources_parser = sub.add_parser(
+        "sources", help="read the hub manifest and the calendar (read-only)")
+    sources_parser.add_argument("--hub", default="",
+                                help="hub manifest URL or file:// path")
+    sources_parser.add_argument("--calendar", default="",
+                                help="calendar.json URL or file:// path")
+    sources_parser.add_argument("--days", type=int, default=7,
+                                help="upcoming window in days (default 7)")
+    sources_parser.add_argument("--json", action="store_true",
+                                help="machine-readable output")
+    sources_parser.add_argument("--offline", action="store_true",
+                                help="never touch the network; use the cache only")
     return parser
 
 
@@ -331,5 +414,6 @@ def main(argv: list[str] | None = None) -> int:
         "export-ics": cmd_export_ics,
         "sync": cmd_sync,
         "check": cmd_check,
+        "sources": cmd_sources,
         "actions": cmd_actions,
     }[args.command](args, settings)

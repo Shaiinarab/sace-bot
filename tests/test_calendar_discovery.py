@@ -48,8 +48,18 @@ class FindCalendarTests(unittest.TestCase):
         bot = self.ws / "association" / "sace-bot"
         bot.mkdir(parents=True)
         found = find_calendar(bot)
-        self.assertEqual(found, bot.parent / "association" / "SACE-calendar" / "calendar.json")
+        # Lowercase on purpose: the directory is `sace-calendar`. This asserted
+        # `SACE-calendar`, which is why the casing bug survived — the fallback and
+        # the test agreed with each other and both disagreed with the filesystem.
+        self.assertEqual(found, bot.parent / "association" / "sace-calendar" / "calendar.json")
         self.assertFalse(found.exists())
+
+    def test_finds_lowercase_sibling(self) -> None:
+        """Regression: `sace-calendar` must be found, not skipped as `SACE-calendar`."""
+        expected = self._calendar("association/sace-calendar/calendar.json")
+        bot = self.ws / "association" / "sace-bot"
+        bot.mkdir(parents=True)
+        self.assertEqual(find_calendar(bot), expected)
 
 
 if __name__ == "__main__":
