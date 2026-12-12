@@ -1,0 +1,51 @@
+name: Actions feed ingest
+
+# Any SACE repo can fire repository_dispatch with event_type="sace-event" and a
+# client_payload shaped like an event (title/date required). This turns that
+# into state/actions_feed.json, committed back as a bot commit. The bot reads
+# it as status="proposed" (visible in `sacebot doctor`, never announced) until
+# a human confirms it into config/events.json.
+on:
+  repository_dispatch:
+    types: [sace-event]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: actions-feed
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Ingest dispatch payload into the feed file
+        env:
+          PAYLOAD: ${{ toJSON(github.event.client_payload || github.event) }}
+        run: |
+          PYTHONPATH=src python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from sacebot.actions_feed import feed_path, ingest_payload
+          from sacebot.config import Settings
+          payload = json.loads(os.environ.get("PAYLOAD") or "{}")
+          settings = Settings.load()
+          stored = ingest_payload(payload, feed_path(settings.state_dir))
+          print(f"stored: {stored.id if stored else 'dropped (malformed payload)'}")
+          PY
+      - name: Commit the feed back
+        run: |
+          if git diff --quiet -- state/actions_feed.json; then
+            echo "no feed change (duplicate or malformed payload)"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/actions_feed.json
+          git commit -m "actions-feed: ingest sace-event dispatch"
+          git push

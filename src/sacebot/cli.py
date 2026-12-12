@@ -1,4 +1,4 @@
-"""Command line entrypoint: poll | once | webhook | doctor | send | setwebhook | export-web."""
+"""Command line entrypoint: poll | once | webhook | doctor | send | setwebhook | export-web | actions."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,9 @@ import threading
 from pathlib import Path
 
 from . import __version__
+from .actions_feed import (DEFAULT_REPO, DEFAULT_WORKFLOW, feed_path,
+                           fetch_repo_runs, fetch_runs, fetch_workflows,
+                           format_status, load_feed)
 from .clock import fa_number, format_clock, format_jalali
 from .config import ROOT, Settings
 from .dispatcher import Dispatcher
@@ -75,6 +78,10 @@ def cmd_doctor(args, settings: Settings) -> int:
           f"({'ok' if settings.events_path.exists() else 'MISSING'})")
     events = load_events(settings.events_path)
     print(f"  events loaded       : {len(events)}")
+    feed = load_feed(feed_path(settings.state_dir))
+    print(f"  actions-feed proposed: {len(feed)} (unconfirmed, not announced)")
+    for proposed in feed[:3]:
+        print(f"    - {proposed.date} {proposed.title}")
     for event in upcoming(events, days=60, limit=3):
         start = event.start()
         print(f"    - {format_jalali(start)} {format_clock(start)} — {event.title}")
@@ -92,6 +99,54 @@ def cmd_doctor(args, settings: Settings) -> int:
                 except Exception as exc:  # noqa: BLE001
                     print(f"  {adapter.name} getMe   : FAILED ({type(exc).__name__})")
     return 0 if events else 1
+
+
+def cmd_actions(args, settings: Settings) -> int:
+    """Read GitHub Actions status straight from the API (GITHUB_TOKEN if set).
+
+    This is the admin's "did tonight's digest actually run?" answer, from the
+    Actions API itself rather than anything committed to this repo.
+    """
+    repo = getattr(args, "repo", "") or DEFAULT_REPO
+    if getattr(args, "all", False):
+        status = fetch_repo_runs(repo)
+    else:
+        status = fetch_runs(repo, getattr(args, "workflow", "") or DEFAULT_WORKFLOW)
+    print(format_status(status))
+    if not getattr(args, "all", False):
+        names = [str(w.get("name") or "") for w in fetch_workflows(repo)]
+        if names:
+            print(f"workflows in repo: {', '.join(n for n in names if n)}")
+    return 0 if not status.error else 1
+
+
+def cmd_setup_bot(args, settings: Settings) -> int:
+    """One-shot Telegram Bot API setup: command menu + Mini App menu button.
+
+    These are bot settings, not messages, so they are registered explicitly
+    rather than on every update. Nothing here needs a chat id.
+    """
+    adapters, _, _ = context(settings)
+    telegram = [a for a in adapters if a.name == "telegram"
+                and hasattr(a, "set_my_commands")]
+    if not telegram:
+        print("no Telegram adapter configured — set ADAPTERS=telegram and TELEGRAM_BOT_TOKEN",
+              file=sys.stderr)
+        return 2
+    menu_url = getattr(args, "menu_url", "") or settings.web_app_url
+    ok = True
+    for adapter in telegram:
+        try:
+            adapter.set_my_commands()
+            adapter.set_my_commands("fa")
+            adapter.set_chat_menu_button(menu_url)
+            print(f"{adapter.name}: command menu registered (default + fa)")
+            print(f"{adapter.name}: menu button "
+                  f"{'set to Mini App' if menu_url else 'reset to commands'}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"{adapter.name}: failed ({type(exc).__name__})", file=sys.stderr)
+            ok = False
+    return 0 if ok else 1
 
 
 def cmd_setwebhook(args, settings: Settings) -> int:
@@ -224,12 +279,24 @@ def build_parser() -> argparse.ArgumentParser:
     setwh = sub.add_parser("setwebhook", help="register webhook URLs")
     setwh.add_argument("--url", default="")
 
+    setupbot = sub.add_parser(
+        "setup-bot", help="register Telegram command menu + Mini App menu button")
+    setupbot.add_argument("--menu-url", default="",
+                          help="override WEB_APP_URL for the menu button")
+
     export = sub.add_parser("export-web", help="write web/events.json for static hosting")
     export.add_argument("--out", default="")
 
     export_ics = sub.add_parser(
         "export-ics", help="write web/calendar.ics (subscribe-once calendar feed)")
     export_ics.add_argument("--out", default="")
+
+    actions = sub.add_parser(
+        "actions", help="read GitHub Actions status directly (no local file)")
+    actions.add_argument("--repo", default=DEFAULT_REPO)
+    actions.add_argument("--workflow", default=DEFAULT_WORKFLOW)
+    actions.add_argument("--all", action="store_true",
+                         help="latest runs across every workflow in the repo")
 
     sync_parser = sub.add_parser(
         "sync", help="regenerate every derived artifact from config/events.json")
@@ -258,9 +325,11 @@ def main(argv: list[str] | None = None) -> int:
         "send": cmd_send,
         "webhook": cmd_webhook,
         "doctor": cmd_doctor,
+        "setup-bot": cmd_setup_bot,
         "setwebhook": cmd_setwebhook,
         "export-web": cmd_export_web,
         "export-ics": cmd_export_ics,
         "sync": cmd_sync,
         "check": cmd_check,
+        "actions": cmd_actions,
     }[args.command](args, settings)

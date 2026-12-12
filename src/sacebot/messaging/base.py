@@ -14,6 +14,16 @@ class IncomingMessage:
     update_id: int | None = None
     callback_id: str = ""
     callback_data: str = ""
+    # The message a callback button was pressed on. Present on Telegram
+    # callback_query updates; lets us edit in place instead of posting a new
+    # message every time someone taps an event button.
+    callback_message_id: int | None = None
+    # Inline mode (typing "@bot <query>" in any chat). Telegram-only.
+    inline_query_id: str = ""
+    inline_query: str = ""
+    inline_offset: str = ""
+    # Mini App -> chat message via answerWebAppQuery (Bot API 6.7+).
+    web_app_query_id: str = ""
     web_app_data: str = ""
     init_data: str = ""
     raw: dict = field(default_factory=dict, repr=False, compare=False)
@@ -21,6 +31,14 @@ class IncomingMessage:
     @property
     def is_callback(self) -> bool:
         return bool(self.callback_id)
+
+    @property
+    def is_inline(self) -> bool:
+        return bool(self.inline_query_id)
+
+    @property
+    def is_web_app_query(self) -> bool:
+        return bool(self.web_app_query_id)
 
 
 @dataclass(frozen=True)

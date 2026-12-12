@@ -41,7 +41,8 @@ class TelegramLikeAdapter(Adapter):
         update_id = update.get("update_id")
         callback = update.get("callback_query")
         if callback:
-            chat = (callback.get("message") or {}).get("chat") or {}
+            cb_message = callback.get("message") or {}
+            chat = cb_message.get("chat") or {}
             sender = callback.get("from") or {}
             return IncomingMessage(
                 adapter=adapter_name,
@@ -50,6 +51,22 @@ class TelegramLikeAdapter(Adapter):
                 update_id=update_id,
                 callback_id=str(callback.get("id") or ""),
                 callback_data=str(callback.get("data") or ""),
+                callback_message_id=cb_message.get("message_id"),
+                raw=update,
+            )
+        # Inline mode: the query lives outside any chat. Answering it produces
+        # results the user can send into *any* chat, without adding the bot.
+        inline = update.get("inline_query")
+        if inline:
+            sender = inline.get("from") or {}
+            return IncomingMessage(
+                adapter=adapter_name,
+                chat_id="",
+                user_id=sender.get("id"),
+                update_id=update_id,
+                inline_query_id=str(inline.get("id") or ""),
+                inline_query=str(inline.get("query") or ""),
+                inline_offset=str(inline.get("offset") or ""),
                 raw=update,
             )
         message = update.get("message") or update.get("edited_message")
@@ -96,6 +113,46 @@ class TelegramLikeAdapter(Adapter):
 
     def answer_callback(self, callback_id: str, text: str = "") -> bool:
         self._call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text})
+        return True
+
+    def answer_inline_query(self, query_id: str, results: list[dict], *,
+                            cache_time: int = 0, next_offset: str = "") -> bool:
+        """Bot API inline mode: answer a query typed in any chat (@bot ...).
+
+        `cache_time=0` is deliberate — event times change, and a cached answer
+        would hand a student a stale workshop date.
+        """
+        if not query_id:
+            return False
+        payload = {
+            "inline_query_id": query_id,
+            "results": results,
+            "cache_time": max(0, cache_time),
+            "is_personal": True,
+        }
+        if next_offset:
+            payload["next_offset"] = next_offset
+        self._call("answerInlineQuery", payload)
+        return True
+
+    def edit_message_text(self, chat_id: str, message_id: int, text: str,
+                          inline_keyboard: list[list[dict]] | None = None) -> bool:
+        """Update the message a callback button came from instead of spamming a new one."""
+        payload = {"chat_id": chat_id, "message_id": message_id, "text": text}
+        if inline_keyboard:
+            payload["reply_markup"] = {"inline_keyboard": inline_keyboard}
+        self._call("editMessageText", payload)
+        return True
+
+    def answer_web_app_query(self, query_id: str, text: str) -> bool:
+        """Bot API 6.7+: let a Mini App send a chosen event into the chat."""
+        if not query_id:
+            return False
+        self._call("answerWebAppQuery", {
+            "web_app_query_id": query_id,
+            "result": {"type": "article", "id": "event", "title": "رویداد انجمن",
+                       "input_message_content": {"message_text": text}},
+        })
         return True
 
     def set_webhook(self, url: str, secret: str = "") -> bool:

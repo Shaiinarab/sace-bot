@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
+from .actions_feed import ActionsStatus, fetch_runs, format_status
 from .clock import fa_number
 from .config import Settings
 from .events import (Event, due_reminders, format_digest, format_event,
@@ -23,6 +24,7 @@ HELP = """🤖 ربات انجمن علمی مهندسی کامپیوتر
 /next — نزدیکترین رویداد
 /calendar — تقویم در مینیاپ
 /ics — اشتراک در تقویم گوشی
+/status — وضعیت GitHub Actions
 /subscribe — انتخاب موضوع‌های مورد علاقه
 /mytracks — موضوع‌های من
 /stop — قطع اشتراک
@@ -37,10 +39,13 @@ START = """سلام! 👋
 
 class Dispatcher:
     def __init__(self, adapters: Iterable[Adapter], events: list[Event], settings: Settings,
-                 subscribers: Subscriptions | None = None):
+                 subscribers: Subscriptions | None = None,
+                 actions_status: Callable[[], ActionsStatus] | None = None):
         self.adapters = list(adapters)
         self.events = events
         self.settings = settings
+        # Injectable so tests never touch the network; fetch_runs never raises.
+        self.actions_status = actions_status or (lambda: fetch_runs())
         self.subscribers = subscribers or Subscriptions(
             settings.state_dir / "subscribers.json")
 
@@ -82,9 +87,47 @@ class Dispatcher:
             rows.append([keyboard_button("📅 باز کردن تقویم", self.settings.web_app_url)])
         return rows
 
+    def _handle_inline(self, incoming: IncomingMessage) -> None:
+        """Answer a Telegram inline query with upcoming events.
+
+        Inline mode is the one Bot API feature that reaches students who have
+        never opened the bot: they type ``@sace_bot python`` in any chat. The
+        result sends a normal message, so no extra button has to be pressed.
+        """
+        adapter = self._adapter(incoming.adapter)
+        if not adapter or not hasattr(adapter, "answer_inline_query"):
+            return
+        query = incoming.inline_query.strip().casefold()
+        events = upcoming(self.events, days=3650, limit=50)
+        if query:
+            events = [e for e in events if query in " ".join(str(part or "") for part in (
+                e.title, e.kind, e.topic, e.location, e.description
+            )).casefold()]
+        results = [{
+            "type": "article",
+            "id": f"ev:{e.id[:40]}",
+            "title": e.title[:60],
+            "description": f"{e.date} · {e.kind or ''}"[:120],
+            "input_message_content": {"message_text": format_event(e, detailed=True)},
+        } for e in events[:10]]
+        if not results:
+            results = [{
+                "type": "article",
+                "id": "empty",
+                "title": "هیچ رویدادی یافت نشد",
+                "input_message_content": {
+                    "message_text": "هیچ رویدادی با این عبارت یافت نشد. "
+                                    "فهرست رویدادها را با /events ببینید."
+                },
+            }]
+        adapter.answer_inline_query(incoming.inline_query_id, results)
+
     # ---------- inbound ----------
 
     def handle(self, incoming: IncomingMessage) -> None:
+        if incoming.is_inline:
+            self._handle_inline(incoming)
+            return
         if incoming.is_callback:
             self._handle_callback(incoming)
             return
@@ -108,6 +151,7 @@ class Dispatcher:
             "/mytracks": self._cmd_mytracks,
             "/stop": self._cmd_stop,
             "/ping": self._cmd_ping,
+            "/status": self._cmd_status,
             "/broadcast": self._cmd_broadcast,
         }
         handler = handlers.get(command)
@@ -126,10 +170,15 @@ class Dispatcher:
         if data.startswith("ev:"):
             event_id = data[3:]
             event = next((e for e in self.events if e.id == event_id), None)
-            if event:
-                self.reply(incoming, format_event(event, detailed=True))
+            text = (format_event(event, detailed=True) if event
+                    else "این رویداد یافت نشد.")
+            message_id = incoming.callback_message_id
+            if event and message_id and adapter and hasattr(adapter, "edit_message_text"):
+                # The button lives on an existing message. Editing it keeps the
+                # chat readable instead of stacking a new card per tap.
+                adapter.edit_message_text(incoming.chat_id, message_id, text)
             else:
-                self.reply(incoming, "این رویداد یافت نشد.")
+                self.reply(incoming, text)
         elif data.startswith("cal:"):
             self.reply(incoming, self.settings.web_app_url or "تقویم هنوز تنظیم نشده است.")
         elif data.startswith("sub:"):
@@ -180,6 +229,15 @@ class Dispatcher:
 
     def _cmd_ping(self, incoming, _text: str) -> None:
         self.reply(incoming, f"🏓 سالم است — {fa_number(len(self.events))} رویداد بارگذاری شده.")
+
+    def _cmd_status(self, incoming, _text: str) -> None:
+        try:
+            status = self.actions_status()
+        except Exception as exc:  # noqa: BLE001 - fetch_runs never raises; belt and braces
+            log.warning("actions status failed: %s", type(exc).__name__)
+            self.reply(incoming, "خواندن وضعیت Actions ناموفق بود.")
+            return
+        self.reply(incoming, format_status(status))
 
     def _cmd_ics(self, incoming, _text: str) -> None:
         """Hand out the calendar subscription link.

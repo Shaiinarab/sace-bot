@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
@@ -63,11 +64,24 @@ class TelegramTokenConfigTests(unittest.TestCase):
                        ("TELEGRAM_TOKEN", "TELEGRAM_BOT_TOKEN", "ADAPTERS")}
         for key in self._saved:
             os.environ.pop(key, None)
-        self.env_file = mock.patch.object(Settings, "load", wraps=Settings.load)
+        # Settings.load() falls back to ROOT/.env when a var is absent from the
+        # process env, so popping the environment is NOT isolation: a real
+        # TELEGRAM_TOKEN in the local .env silently wins over the alias under
+        # test. Load from an empty temp file instead (env still wins over file).
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.empty_env = os.path.join(self._tmpdir.name, "empty.env")
+        open(self.empty_env, "w", encoding="utf-8").close()
+        original_load = Settings.load
+
+        def isolated_load(env_file=None):
+            return original_load(self.empty_env)
+
+        self.env_file = mock.patch.object(Settings, "load", side_effect=isolated_load)
         self.env_file.start()
 
     def tearDown(self):
         self.env_file.stop()
+        self._tmpdir.cleanup()
         for key, value in self._saved.items():
             if value is None:
                 os.environ.pop(key, None)
