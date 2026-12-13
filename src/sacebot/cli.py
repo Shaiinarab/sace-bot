@@ -425,6 +425,8 @@ def build_parser() -> argparse.ArgumentParser:
     export_ics = sub.add_parser(
         "export-ics", help="write web/calendar.ics (subscribe-once calendar feed)")
     export_ics.add_argument("--out", default="")
+    export_ics.add_argument("--url", default="",
+                            help="shared feed URL or file:// path (default: SACE_API_URL)")
 
     actions = sub.add_parser(
         "actions", help="read GitHub Actions status directly (no local file)")
