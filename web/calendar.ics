@@ -7,6 +7,30 @@ X-WR-CALNAME:تقویم انجمن علمی مهندسی کامپیوتر
 X-WR-TIMEZONE:Asia/Tehran
 X-PUBLISHED-TTL:PT6H
 BEGIN:VEVENT
+UID:circle-03@sace
+DTSTAMP:20261214T203000Z
+DTSTART;VALUE=DATE:20261215
+DTEND;VALUE=DATE:20261216
+SUMMARY:حلقهٔ بازی — نمایش بیلد
+CATEGORIES:حلقه
+DESCRIPTION:تمام روز — ۲۴ آذر ۱۴۰۵ — هر دو هفته
+  یک بیلد قابل بازی. بازخورد به رفتار بازی
+ کن، نه به سلیقهٔ سازنده.\nنوع: حلقه\nhttps://sac
+ e-api.shahino3ozone1353.workers.dev/v1/calendar.ics
+URL:https://sace-api.shahino3ozone1353.workers.dev/v1/calendar.ics
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:حلقهٔ بازی — نمایش بیلد
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:حلقهٔ بازی — نمایش بیلد
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
 UID:5149e7471ace8d1f@sace-bot
 DTSTAMP:20261220T143000Z
 DTSTART:20261220T143000Z
@@ -30,6 +54,30 @@ DESCRIPTION:کارگاه گیت و گیت هاب
 END:VALARM
 END:VEVENT
 BEGIN:VEVENT
+UID:circle-01@sace
+DTSTAMP:20261221T203000Z
+DTSTART;VALUE=DATE:20261222
+DTEND;VALUE=DATE:20261223
+SUMMARY:حلقهٔ ساخت — جلسهٔ صفر
+CATEGORIES:حلقه
+DESCRIPTION:تمام روز — ۱ دی ۱۴۰۵ — تعیین هدف شخ
+ صی هر عضو، انتخاب مخزن مشترک، و تعیین تحو
+ یل دو هفتهٔ اول.\nنوع: حلقه\nhttps://sace-api.shahino3o
+ zone1353.workers.dev/v1/calendar.ics
+URL:https://sace-api.shahino3ozone1353.workers.dev/v1/calendar.ics
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:حلقهٔ ساخت — جلسهٔ صفر
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:حلقهٔ ساخت — جلسهٔ صفر
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
 UID:9d1434c0dff47df2@sace-bot
 DTSTAMP:20261227T140000Z
 DTSTART:20261227T140000Z
@@ -49,6 +97,88 @@ BEGIN:VALARM
 TRIGGER:-PT60M
 ACTION:DISPLAY
 DESCRIPTION:جلسه معرفی انجمن و مسیرهای یادگیری
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:circle-02@sace
+DTSTAMP:20261228T203000Z
+DTSTART;VALUE=DATE:20261229
+DTEND;VALUE=DATE:20261230
+SUMMARY:حلقهٔ داده — سؤال تا نمودار
+CATEGORIES:حلقه
+DESCRIPTION:تمام روز — ۸ دی ۱۴۰۵ — هر عضو یک سؤ
+ ال می‌آورد؛ جلسه با یک نمودار و یک تصمیم 
+ تمام می‌شود.\nنوع: حلقه\nhttps://sace-api.shahino3ozone1
+ 353.workers.dev/v1/calendar.ics
+URL:https://sace-api.shahino3ozone1353.workers.dev/v1/calendar.ics
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:حلقهٔ داده — سؤال تا نمودار
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:حلقهٔ داده — سؤال تا نمودار
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:build-complete@sace
+DTSTAMP:20270104T203000Z
+DTSTART;VALUE=DATE:20270105
+DTEND;VALUE=DATE:20270106
+SUMMARY:پایان ساخت: هر مسیر یک خروجی قابل نما
+ یش
+CATEGORIES:مهلت
+DESCRIPTION:تمام روز — ۱۵ دی ۱۴۰۵ — همهٔ هشت مر
+ حلهٔ مسیرهای فعال باید یک خروجی داشته با
+ شند که بشود نشانش داد. اگر عقب هستی، خروج
+ ی را کوچک کن، نه سال را.\nنوع: مهلت\nhttps://sace-
+ api.shahino3ozone1353.workers.dev/v1/calendar.ics
+URL:https://sace-api.shahino3ozone1353.workers.dev/v1/calendar.ics
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:پایان ساخت: هر مسیر یک خروجی قابل ن
+ مایش
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:پایان ساخت: هر مسیر یک خروجی قابل ن
+ مایش
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:release-public@sace
+DTSTAMP:20270208T203000Z
+DTSTART;VALUE=DATE:20270209
+DTEND;VALUE=DATE:20270210
+SUMMARY:انتشار عمومی مسیرها و شمارهٔ ۳ تکنوف
+ ن
+CATEGORIES:انتشار
+DESCRIPTION:تمام روز — ۲۰ بهمن ۱۴۰۵ — انتشار ع
+ مومی فقط دیجیتال است — بدون نشست و بدون م
+ هلت، چون از ۱۶ دی تا آخر بهمن پنجرهٔ قفل ا
+ ست. ملاک انتشار، وجود یک نفر است که مسیر ر
+ ا از صفر رفته و جای گیر را گزارش کرده، نه 
+ تعداد بازدید.\nنوع: انتشار\nhttps://sace-api.shahino3o
+ zone1353.workers.dev/v1/calendar.ics
+URL:https://sace-api.shahino3ozone1353.workers.dev/v1/calendar.ics
+TRANSP:OPAQUE
+BEGIN:VALARM
+TRIGGER:-PT1440M
+ACTION:DISPLAY
+DESCRIPTION:انتشار عمومی مسیرها و شمارهٔ ۳ تکن
+ وفن
+END:VALARM
+BEGIN:VALARM
+TRIGGER:-PT60M
+ACTION:DISPLAY
+DESCRIPTION:انتشار عمومی مسیرها و شمارهٔ ۳ تکن
+ وفن
 END:VALARM
 END:VEVENT
 BEGIN:VEVENT
