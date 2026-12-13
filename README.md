@@ -389,3 +389,29 @@ TELEGRAM_TOKEN=...  python3 scripts/verify-live.py --live --adapter telegram
 - سند تحقیقاتی اصلی (`کوتاه و ساده (ELI5)(1).md`) دستنخورده نگه داشته شده است؛ این README پیادهسازی است، نه جایگزین آن.
 
 جزئیات معماری: `docs/architecture.md` · تحویل به دبیر بعدی: `docs/handover-fa.md`
+
+## The shared programme feed (`sace-api`)
+
+`config/events.json` holds what the association typed. The build deadline, the
+release and each circle session also live in `sace-api`, which the hub and the
+roadmaps read. Keeping a second copy here is how a corrected deadline reaches the
+website and stays wrong in the chat.
+
+So the bot can read that feed instead of retyping it:
+
+```bash
+export SACE_API_URL="https://sace-api.<subdomain>.workers.dev/v1/calendar.ics"
+sacebot programme            # merge the feed with local events and print them
+sacebot programme --url file:///path/to/sace.ics   # offline, from a checkout
+```
+
+- The feed is iCalendar, so `sacebot.api` parses `VEVENT`/`DTSTART`/`SUMMARY`/
+  `CATEGORIES` and maps each event onto the existing `Event` model. No new
+  dependency: `unittest` covers it with inline ICS text and `file://` URLs.
+- **UIDs are preserved.** Re-emitting a shared event keeps its upstream UID, so a
+  student subscribed to both feeds sees one entry that updates, not two copies of
+  the same milestone.
+- **Local wins a clash**, and the clash is reported: a date an organiser typed is
+  a decision; a feed is a copy of one.
+- An unreadable feed is an error, never a guess — a chat that says the feed is
+  broken is better than a chat that announces the wrong deadline.

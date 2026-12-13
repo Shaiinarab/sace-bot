@@ -17,7 +17,7 @@ from .actions_feed import (DEFAULT_REPO, DEFAULT_WORKFLOW, feed_path,
 from .clock import fa_number, format_clock, format_jalali
 from .config import ROOT, Settings
 from .dispatcher import Dispatcher
-from .events import format_digest, load_events, upcoming
+from .events import format_digest, format_event, load_events, upcoming
 from .messaging import build_adapters
 from .poller import run_forever
 from .webhook import run_server
@@ -328,6 +328,41 @@ def cmd_sources(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_programme(args, settings: Settings) -> int:
+    """Merge the shared sace-api feed with local events.
+
+    Read-only: it prints what the two sources agree and disagree about. Nothing
+    is announced, because a command that both reads and broadcasts cannot be
+    safely run to check a feed.
+    """
+    from .api import FeedError, merge_shared, shared_events
+    from .sources import SourceError
+
+    url = getattr(args, "url", "") or settings.sace_api_url
+    if not url:
+        print("SACE_API_URL تنظیم نشده است (یا --url بدهید).", file=sys.stderr)
+        return 2
+
+    offline = getattr(args, "offline", False) or settings.sources_offline
+    try:
+        shared = shared_events(
+            url,
+            cache_dir=settings.sources_cache_dir,
+            ttl_seconds=settings.sources_ttl_seconds,
+            offline=offline,
+        )
+    except (SourceError, FeedError) as exc:
+        print(f"خواندن خوراک مشترک ناموفق بود: {exc}", file=sys.stderr)
+        return 1
+
+    result = merge_shared(load_events(settings.events_path), shared)
+    print(result.summary_fa())
+    for event in result.merged[: getattr(args, "limit", 10)]:
+        print()
+        print(format_event(event))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sacebot", description="SACE Telegram/Bale bot")
     parser.add_argument("--version", action="version", version=__version__)
@@ -392,6 +427,15 @@ def build_parser() -> argparse.ArgumentParser:
                                 help="machine-readable output")
     sources_parser.add_argument("--offline", action="store_true",
                                 help="never touch the network; use the cache only")
+
+    programme_parser = sub.add_parser(
+        "programme", help="merge the shared sace-api calendar feed with local events")
+    programme_parser.add_argument("--url", default="",
+                                  help="feed URL or file:// path (default: SACE_API_URL)")
+    programme_parser.add_argument("--limit", type=int, default=10,
+                                  help="how many merged events to print (default 10)")
+    programme_parser.add_argument("--offline", action="store_true",
+                                  help="never touch the network; use the cache only")
     return parser
 
 
@@ -415,5 +459,6 @@ def main(argv: list[str] | None = None) -> int:
         "sync": cmd_sync,
         "check": cmd_check,
         "sources": cmd_sources,
+        "programme": cmd_programme,
         "actions": cmd_actions,
     }[args.command](args, settings)

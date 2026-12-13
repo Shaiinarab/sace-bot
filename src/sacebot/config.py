@@ -79,6 +79,9 @@ class Settings:
     # works; both accept file:// paths so CI and tests stay offline.
     hub_source_url: str = "https://shaiinarab.github.io/sace-hub/manifest.json"
     calendar_source_url: str = "https://shaiinarab.github.io/sace-calendar/calendar.json"
+    # The shared programme feed served by sace-api (iCalendar). Empty means the
+    # feature is off, so a stock install keeps behaving exactly as it did.
+    sace_api_url: str = ""
     sources_cache_dir: Path = field(default_factory=lambda: ROOT / "state" / "sources")
     sources_ttl_seconds: int = 900
     sources_offline: bool = False
@@ -126,6 +129,7 @@ class Settings:
             or "https://shaiinarab.github.io/sace-hub/manifest.json",
             calendar_source_url=get("CALENDAR_SOURCE_URL").strip()
             or "https://shaiinarab.github.io/sace-calendar/calendar.json",
+            sace_api_url=get("SACE_API_URL").strip(),
             sources_cache_dir=_path(get("SOURCES_CACHE_DIR"), "state/sources"),
             sources_ttl_seconds=_as_int(get("SOURCES_TTL_SECONDS"), 900),
             sources_offline=_as_bool(get("SOURCES_OFFLINE")),

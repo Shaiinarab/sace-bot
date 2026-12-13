@@ -90,8 +90,12 @@ def _uid(event: Event) -> str:
     """A stable UID, so re-importing updates an event instead of duplicating it.
 
     Built from the id, not from the date: moving a workshop should move the
-    entry on the calendar, not create a second one.
+    entry on the calendar, not create a second one. An event that arrived from
+    another feed keeps that feed's UID — otherwise subscribing to both feeds
+    shows the same milestone twice under two identities.
     """
+    if event.uid:
+        return event.uid
     digest = sha1(event.id.encode("utf-8")).hexdigest()[:16]
     return f"{digest}@sace-bot"
 

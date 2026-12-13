@@ -30,6 +30,10 @@ class Event:
     # real date is set; anything else is a proposal and must not be announced as
     # a certainty.
     status: str = "confirmed"
+    # The UID this event already has in another calendar feed (e.g. one served by
+    # sace-api). Preserving it means a student subscribed to both feeds sees one
+    # entry that updates, not two entries for the same milestone.
+    uid: str = ""
 
     @property
     def topic(self) -> str:

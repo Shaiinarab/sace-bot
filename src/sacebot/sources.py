@@ -150,6 +150,79 @@ def read_source(
     return document
 
 
+def read_text(
+    url: str,
+    *,
+    ttl_seconds: int = 900,
+    cache_dir: Path | None = None,
+    timeout: int = HTTP_TIMEOUT,
+    offline: bool = False,
+    now: datetime | None = None,
+) -> str:
+    """Return the raw text at `url` — the same fetch rules as `read_source`.
+
+    Exists because not every shared document is JSON: the calendar feed the other
+    services consume is iCalendar (RFC 5545), and forcing it through `_parse`
+    would have produced a SourceError for a perfectly good response. Caching and
+    `file://` handling are shared with `read_source` on purpose, so offline mode
+    and CI behave identically for both formats.
+    """
+    if not url:
+        raise SourceError("نشانی منبع تنظیم نشده است")
+
+    parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+
+    if scheme in ("", "file"):
+        raw = unquote(parsed.path) if scheme == "file" else url
+        path = Path(raw).expanduser()
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise SourceError(f"{url}: فایل خوانده نشد ({exc.strerror or exc})") from exc
+
+    if scheme not in ("http", "https"):
+        raise SourceError(f"{url}: طرح پشتیبانی‌نشده {scheme}")
+
+    cache = None
+    if cache_dir is not None:
+        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+        cache = cache_dir / f"{digest}.txt"
+
+    moment = now or datetime.now(timezone.utc)
+    if cache is not None and cache.exists():
+        age = moment.timestamp() - cache.stat().st_mtime
+        if age <= ttl_seconds:
+            try:
+                return cache.read_text(encoding="utf-8")
+            except OSError:
+                pass
+
+    if offline:
+        raise SourceError(f"{url}: حالت آفلاین و نسخهٔ ذخیره‌شدهٔ تازه‌ای وجود ندارد")
+
+    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/calendar"})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            body = response.read().decode("utf-8", "replace")
+    except HTTPError as exc:
+        raise SourceError(f"{url}: پاسخ HTTP {exc.code}") from exc
+    except URLError as exc:
+        raise SourceError(f"{url}: دسترسی به شبکه ممکن نشد ({exc.reason})") from exc
+    except (TimeoutError, OSError) as exc:
+        raise SourceError(f"{url}: خواندن پاسخ ناموفق بود ({exc})") from exc
+
+    if cache is not None:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp")
+            tmp.write_text(body, encoding="utf-8")
+            os.replace(tmp, cache)
+        except OSError:
+            pass
+    return body
+
+
 def base_url(source_url: str) -> str:
     """The site root a document was served from, for building page links."""
     parsed = urlparse(source_url)
