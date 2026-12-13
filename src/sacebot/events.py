@@ -34,6 +34,10 @@ class Event:
     # sace-api). Preserving it means a student subscribed to both feeds sees one
     # entry that updates, not two entries for the same milestone.
     uid: str = ""
+    # A deadline or a release concerns a whole day and has no start clock time.
+    # `ical.vevent` writes a DATE instead of a timestamp for these, so it does not
+    # land in a student's calendar as a 90-minute meeting at midnight.
+    all_day: bool = False
 
     @property
     def topic(self) -> str:

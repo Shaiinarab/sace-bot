@@ -92,6 +92,11 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(kinds["build-complete@sace"], "deadline")
         self.assertEqual(kinds["circle-01@sace"], "circle")
 
+    def test_all_day_flag_is_detected(self):
+        flags = {e.uid: e.all_day for e in parse_ics(FEED)}
+        self.assertTrue(flags["build-complete@sace"])
+        self.assertFalse(flags["circle-01@sace"])
+
     def test_empty_feed_is_an_error(self):
         with self.assertRaises(FeedError):
             parse_ics("   ")
@@ -125,9 +130,14 @@ class ToEventTests(unittest.TestCase):
         self.assertEqual(event.id, "build-complete@sace")
         self.assertEqual(event.uid, "build-complete@sace")
         self.assertEqual(event.date, "2027-01-05")
-        self.assertEqual(event.kind, "deadline")
+        self.assertEqual(event.kind, "مهلت")  # the feed's English slug, translated
         self.assertEqual(event.status, "confirmed")
         self.assertEqual(event.url, "https://example.test/v1/calendar.ics")
+        self.assertTrue(event.all_day)
+
+    def test_a_file_source_is_not_published_as_the_event_url(self):
+        build = next(e for e in parse_ics(FEED) if e.uid == "build-complete@sace")
+        self.assertEqual(to_event(build, url="file:///tmp/sace.ics").url, "")
 
     def test_description_carries_the_persian_date(self):
         build = next(e for e in parse_ics(FEED) if e.uid == "build-complete@sace")
@@ -166,6 +176,14 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(chosen.title, "تاریخ محلی")
         self.assertEqual(result.added, 1)  # only the circle event was new
 
+    def test_a_local_override_keeps_the_upstream_uid(self):
+        """A corrected date must update the existing entry, not add a second one."""
+        shared = shared_events_from_feed()
+        clash = Event(id="build-complete@sace", title="تاریخ محلی", date="2027-01-07", time="10:00")
+        chosen = next(e for e in merge_shared([clash], shared).merged
+                      if e.id == "build-complete@sace")
+        self.assertEqual(chosen.uid, "build-complete@sace")
+
     def test_merged_is_sorted(self):
         shared = shared_events_from_feed()
         local = [Event(id="late", title="دیر", date="2027-03-01", time="10:00")]
@@ -188,6 +206,7 @@ class FileSourceTests(unittest.TestCase):
     def test_reads_a_file_url(self):
         events = shared_events_from_feed()
         self.assertEqual([e.id for e in events], ["circle-01@sace", "build-complete@sace"])
+        self.assertEqual([e.all_day for e in events], [False, True])
 
     def test_missing_file_is_a_source_error(self):
         with tempfile.TemporaryDirectory() as tmp:

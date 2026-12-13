@@ -188,13 +188,43 @@ def cmd_export_web(args, settings: Settings) -> int:
 
 
 def cmd_export_ics(args, settings: Settings) -> int:
-    """Write the subscribable calendar next to events.json.
+    """Write the subscribable calendar, folding in the shared programme feed.
 
-    Both files come from one source (config/events.json), so a GitHub Pages
-    directory can publish the page, the JSON and the .ics together.
+    `config/events.json` is where an organiser types a date; `sace-api` is where the
+    same milestones are enforced for the hub and the roadmaps. The published .ics
+    carries both and local records win an id clash, so a subscriber never gets a
+    feed that contradicts the website.
+
+    The feed is read *before* anything is written on purpose. If it cannot be read
+    the command fails and the previous file stays published: a calendar a few hours
+    stale beats one that is silently missing its deadlines.
     """
     from .ical import build_calendar
+
     events = load_events(settings.events_path)
+    url = getattr(args, "url", "") or settings.sace_api_url
+    if url:
+        from .api import FeedError, merge_shared, shared_events
+        from .sources import SourceError
+
+        try:
+            shared = shared_events(
+                url,
+                cache_dir=settings.sources_cache_dir,
+                ttl_seconds=settings.sources_ttl_seconds,
+                offline=settings.sources_offline,
+            )
+        except (SourceError, FeedError) as exc:
+            print(
+                "cannot read the shared feed; leaving the previous calendar alone: "
+                f"{exc}",
+                file=sys.stderr,
+            )
+            return 1
+        result = merge_shared(events, shared)
+        events = result.merged
+        print(result.summary_fa())
+
     out = Path(getattr(args, "out", None) or (ROOT / "web" / "calendar.ics"))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(build_calendar(events).encode("utf-8"))

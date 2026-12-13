@@ -25,7 +25,7 @@ says so instead of silently ignoring a `RRULE` that would change the meaning.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -194,6 +194,19 @@ def parse_ics(text: str) -> list[SharedEvent]:
     return sorted(events, key=lambda e: (e.start, e.summary))
 
 
+# The feed's vocabulary is English slugs because the hub and the worker consume it
+# programmatically. Everything a student reads here is Persian, so the slug is
+# translated at the boundary instead of leaking into a digest or a calendar.
+KIND_FA = {
+    "deadline": "مهلت",
+    "release": "انتشار",
+    "circle": "حلقه",
+    "session": "جلسه",
+    "workshop": "کارگاه",
+    "event": "رویداد",
+}
+
+
 def to_event(shared: SharedEvent, *, url: str = "") -> Event:
     """Map a shared event onto the bot's own `Event` model.
 
@@ -221,11 +234,14 @@ def to_event(shared: SharedEvent, *, url: str = "") -> Event:
         title=shared.summary,
         date=shared.start.isoformat(),
         time=clock,
-        kind=shared.kind,
-        url=url,
+        kind=KIND_FA.get(shared.kind, shared.kind),
+        # A `file://` source is a local checkout, not an address a subscriber can
+        # open, so it is not published as the event's URL.
+        url=url if url.startswith(("http://", "https://")) else "",
         description=description,
         status="confirmed",
         uid=shared.uid,
+        all_day=shared.all_day,
     )
 
 
@@ -273,8 +289,14 @@ def merge_shared(local: list[Event], shared: list[Event]) -> MergeResult:
     by_id: dict[str, Event] = {event.id: event for event in shared}
     kept_local = 0
     for event in local:
-        if event.id in by_id:
+        existing = by_id.get(event.id)
+        if existing is not None:
             kept_local += 1
+            # Same id means the same entry, so it keeps the same UID. Without this
+            # a corrected date publishes as a second event for anyone already
+            # subscribed, and the original one never updates.
+            if not event.uid and existing.uid:
+                event = replace(event, uid=existing.uid)
         by_id[event.id] = event
 
     merged = sorted(by_id.values(), key=lambda e: e.start())

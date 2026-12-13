@@ -415,3 +415,10 @@ sacebot programme --url file:///path/to/sace.ics   # offline, from a checkout
   a decision; a feed is a copy of one.
 - An unreadable feed is an error, never a guess — a chat that says the feed is
   broken is better than a chat that announces the wrong deadline.
+- `sacebot export-ics` folds the same feed into the published `web/calendar.ics`,
+  reading it **before** writing: if the feed is unreachable the command fails and
+  the previous calendar stays published. All-day milestones are written as
+  `DTSTART;VALUE=DATE`, so a deadline is an all-day entry rather than a
+  90-minute meeting at midnight.
+- The feed's English `CATEGORIES` slugs are translated on the way in (`deadline`
+  → مهلت), because every string a student reads from this bot is Persian.

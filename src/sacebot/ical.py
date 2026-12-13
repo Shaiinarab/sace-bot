@@ -134,12 +134,25 @@ def vevent(event: Event, *, alarms: tuple[int, ...] = DEFAULT_ALARMS,
     is a check nobody reads.
     """
     start = event.start()
+    if event.all_day:
+        # A deadline is a day, not a meeting: a DATE value renders as an all-day
+        # entry in every client, where a timestamp would book a 90-minute slot at
+        # midnight that nobody arranged.
+        day = start.date()
+        bounds = [
+            f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
+            f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}",
+        ]
+    else:
+        bounds = [
+            f"DTSTART:{_utc_stamp(start)}",
+            f"DTEND:{_utc_stamp(start + event_duration(event))}",
+        ]
     lines = [
         "BEGIN:VEVENT",
         f"UID:{_uid(event)}",
         f"DTSTAMP:{_utc_stamp(stamp or start)}",
-        f"DTSTART:{_utc_stamp(start)}",
-        f"DTEND:{_utc_stamp(start + event_duration(event))}",
+        *bounds,
         f"SUMMARY:{escape_text(event.title)}",
         f"CATEGORIES:{escape_text(event.kind)}",
         f"DESCRIPTION:{escape_text(_description(event))}",
