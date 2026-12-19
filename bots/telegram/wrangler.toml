@@ -1,0 +1,32 @@
+# SACE Telegram bot — its own Cloudflare Worker, KV namespace and secrets.
+#
+# Deploy from the repo root:  python3 scripts/deploy-bots.py
+# Secrets (TELEGRAM_TOKEN, WEBHOOK_SECRET, ADMIN_TOKEN, ADMIN_IDS,
+# TELEGRAM_CHAT_ID) are set by that script, never stored here.
+
+name = "sace-telegram-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+MESSENGER = "telegram"
+DIGEST_DAYS = "7"
+REMINDER_MINUTES = "1440,60"
+REMINDER_WINDOW_MINUTES = "10"
+EVENTS_URL = "https://raw.githubusercontent.com/Shaiinarab/sace-bot/main/web/events.json"
+CALENDAR_ICS_URL = "https://raw.githubusercontent.com/Shaiinarab/sace-bot/main/web/calendar.ics"
+HUB_SOURCE = "https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json"
+HUB_PAGES_URL = "https://shaiinarab.github.io/sace-hub/"
+CALENDAR_SOURCE = "https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json"
+SACE_API_BASE = "https://sace-api.shahino3ozone1353.workers.dev"
+WEB_APP_URL = ""
+
+[[kv_namespaces]]
+binding = "SACE_BOT_KV"
+id = "f474467ac6824e0290894b3575ab8f6e"
+
+[observability]
+enabled = true
+
+[triggers]
+crons = ["*/10 * * * *"]

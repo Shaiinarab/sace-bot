@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - "worker/**"
+      - "worker-bot/**"
       - ".github/workflows/deploy-worker.yml"
   workflow_dispatch:
 
@@ -35,8 +36,14 @@ jobs:
           node-version: "22"
 
       - name: Syntax check
-        working-directory: worker
-        run: node --check src/index.js
+        run: |
+          for file in worker/src/index.js worker-bot/src/index.js worker-bot/src/format.js worker-bot/src/store.js worker-bot/src/messaging.js; do
+            node --check "$file"
+          done
+
+      - name: Worker behaviour tests
+        working-directory: worker-bot
+        run: npm test
 
       - name: Check credentials are configured
         id: creds
@@ -51,7 +58,7 @@ jobs:
             echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set — skipping deploy."
           fi
 
-      - name: Deploy
+      - name: Deploy the sources edge view
         if: steps.creds.outputs.present == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
@@ -59,3 +66,19 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: worker
           command: deploy
+
+      - name: Deploy the bot (Bale + Telegram, webhook + cron)
+        if: steps.creds.outputs.present == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker-bot
+          command: deploy
+          secrets: |
+            BALE_TOKEN=${{ secrets.BALE_TOKEN }}
+            TELEGRAM_TOKEN=${{ secrets.TELEGRAM_TOKEN }}
+            WEBHOOK_SECRET=${{ secrets.WEBHOOK_SECRET }}
+            ADMIN_IDS=${{ vars.ADMIN_IDS }}
+            ADMIN_TOKEN=${{ secrets.ADMIN_TOKEN }}
+            ANNOUNCE_CHAT_ID=${{ vars.ANNOUNCE_CHAT_ID }}

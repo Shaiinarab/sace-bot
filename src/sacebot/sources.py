@@ -39,8 +39,8 @@ from urllib.request import Request, urlopen
 
 from .clock import jalali_to_gregorian
 
-DEFAULT_HUB_URL = "https://shaiinarab.github.io/sace-hub/manifest.json"
-DEFAULT_CALENDAR_URL = "https://shaiinarab.github.io/sace-calendar/calendar.json"
+DEFAULT_HUB_URL = "https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json"
+DEFAULT_CALENDAR_URL = "https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json"
 
 USER_AGENT = "sace-bot/0.1 (+https://github.com/Shaiinarab/sace-bot)"
 HTTP_TIMEOUT = 10
@@ -236,22 +236,99 @@ def base_url(source_url: str) -> str:
 # Hub: learning paths
 # ---------------------------------------------------------------------------
 
-# Filenames are lowercase slugs; these few never look right with str.title().
-_ACRONYMS = {"ai": "AI", "ctf": "CTF", "iot": "IoT", "ce": "CE", "rtd": "RTD"}
-
-# Slugs whose display title is not derivable word-by-word.
-_SPECIAL_TITLES = {
-    "iot-embedded": "IoT & Embedded",
-    "ce-english": "CE English",
-    "game-development": "Game Development",
-    "software-engineering": "Software Engineering",
-}
+def _slug_label(slug: str) -> str:
+    """Last-resort title when a path document cannot be read. No title map lives here."""
+    return " ".join(part.capitalize() for part in slug.split("-") if part)
 
 
-def _title_from_slug(slug: str) -> str:
-    if slug in _SPECIAL_TITLES:
-        return _SPECIAL_TITLES[slug]
-    return " ".join(_ACRONYMS.get(part, part.capitalize()) for part in slug.split("-") if part)
+def heading_title(markdown: str) -> str:
+    """First Markdown H1 of a document, or '' when there is none."""
+    for line in markdown.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("# "):
+            return stripped[2:].strip().rstrip("#").strip()
+    return ""
+
+
+def _path_entries(manifest: dict[str, Any]) -> list[str]:
+    files = manifest.get("files") or []
+    return [
+        entry for entry in files
+        if isinstance(entry, str)
+        and entry.startswith("02-workshops/path-") and entry.endswith(".md")
+    ]
+
+
+def _manifest_titles(manifest: dict[str, Any]) -> dict[str, str]:
+    """Titles the manifest itself carries, when it carries any."""
+    titles: dict[str, str] = {}
+    for key in ("programs", "learning_paths"):
+        entries = manifest.get(key)
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            path = str(item.get("path") or item.get("file") or "").strip()
+            title = str(item.get("title") or item.get("name") or "").strip()
+            if path and title:
+                titles[path] = title
+    mapping = manifest.get("program_titles")
+    if isinstance(mapping, dict):
+        for path, title in mapping.items():
+            if path and title:
+                titles[str(path)] = str(title)
+    return titles
+
+
+def _doc_url(entry: str, source_url: str) -> str | None:
+    """URL/path of a path document relative to the manifest source."""
+    parsed = urlparse(source_url)
+    if parsed.scheme in ("http", "https"):
+        return f"{base_url(source_url)}/{entry}"
+    if parsed.scheme == "file":
+        return str(Path(unquote(parsed.path)).parent / entry)
+    if not parsed.scheme:
+        return str(Path(source_url).parent / entry)
+    return None
+
+
+def read_doc_titles(
+    manifest: dict[str, Any],
+    source_url: str,
+    *,
+    ttl_seconds: int = 900,
+    cache_dir: Path | None = None,
+    timeout: int = HTTP_TIMEOUT,
+    offline: bool = False,
+    now: datetime | None = None,
+) -> dict[str, str]:
+    """Read each path document from GitHub (or a local checkout) and take its H1.
+
+    The title is content, not a slug convention: no special-case map is kept in
+    code. A document that cannot be read is simply absent so the caller falls
+    back to the slug label.
+    """
+    titles: dict[str, str] = {}
+    for entry in _path_entries(manifest):
+        target = _doc_url(entry, source_url)
+        if not target:
+            continue
+        try:
+            markdown = read_text(
+                target,
+                ttl_seconds=ttl_seconds,
+                cache_dir=cache_dir,
+                timeout=timeout,
+                offline=offline,
+                now=now,
+            )
+        except SourceError:
+            continue
+        title = heading_title(markdown)
+        if title:
+            titles[entry] = title
+    return titles
 
 
 @dataclass(frozen=True)
@@ -265,23 +342,25 @@ class Program:
         return {"id": self.id, "title": self.title, "path": self.path, "url": self.url}
 
 
-def programs(manifest: dict[str, Any], hub_base: str = "") -> list[Program]:
+def programs(manifest: dict[str, Any], hub_base: str = "",
+             titles: dict[str, str] | None = None) -> list[Program]:
     """Learning paths, derived from the manifest's own file list.
 
-    Deriving from `files` rather than a hand-kept list means a path document that
-    exists but was never registered is *visible* (it appears here and the count
-    check below flags the manifest) instead of silently missing from the bot.
+    The display title comes from `titles` (the path document's H1, read from
+    GitHub), then from the manifest itself, then from the slug. Deriving from
+    `files` rather than a hand-kept list means a path document that exists but
+    was never registered is *visible* (it appears here and the count check below
+    flags the manifest) instead of silently missing from the bot.
     """
+    supplied = titles or {}
+    declared = _manifest_titles(manifest)
     found: list[Program] = []
-    for entry in manifest.get("files") or []:
-        if not isinstance(entry, str):
-            continue
-        if not (entry.startswith("02-workshops/path-") and entry.endswith(".md")):
-            continue
+    for entry in _path_entries(manifest):
         slug = entry[len("02-workshops/path-"):-len(".md")]
+        title = supplied.get(entry) or declared.get(entry) or _slug_label(slug)
         found.append(Program(
             id=slug,
-            title=_title_from_slug(slug),
+            title=title,
             path=entry,
             url=f"{hub_base}/docs/02-workshops/path-{slug}/" if hub_base else "",
         ))
@@ -494,13 +573,14 @@ def _jalali_to_iso(value: str) -> str | None:
     return f"{year:04d}-{month:02d}-{day:02d}"
 
 
-def summary(manifest: dict[str, Any], calendar: dict[str, Any]) -> dict[str, Any]:
+def summary(manifest: dict[str, Any], calendar: dict[str, Any],
+            titles: dict[str, str] | None = None) -> dict[str, Any]:
     """A small, JSON-safe report used by both the CLI and the HTTP route."""
     return {
         "hub": {
             "files": len(manifest.get("files") or []),
             "declared_files": manifest.get("file_count_excluding_manifest"),
-            "programs": [p.as_dict() for p in programs(manifest)],
+            "programs": [p.as_dict() for p in programs(manifest, titles=titles)],
         },
         "calendar": {
             "events": len(calendar.get("events") or []),

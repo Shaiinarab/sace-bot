@@ -15,9 +15,12 @@
  *  - Distinguishes "source is down" (502) from "we are misconfigured" (500).
  */
 
+// raw.githubusercontent.com is used because the hub's Pages manifest currently
+// returns 404; the raw main branch is the same committed document and is
+// reachable from networks where Pages is not.
 const DEFAULTS = {
-  hub: "https://shaiinarab.github.io/sace-hub/manifest.json",
-  calendar: "https://shaiinarab.github.io/sace-calendar/calendar.json",
+  hub: "https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json",
+  calendar: "https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json",
 };
 
 const CORS = {
@@ -103,20 +106,57 @@ async function cachedJson(cacheKey, url, seconds) {
 
 /**
  * Learning paths, derived from the manifest the same way the Python bot does:
- * `02-workshops/path-<slug>.md`. Deriving beats a hardcoded list — a path added
- * to the portal appears here with no deploy.
+ * `02-workshops/path-<slug>.md`. The human title comes from the first heading
+ * of the markdown document fetched from GitHub, so there is no hardcoded title
+ * map to keep in sync. A slug-derived label is only a fallback for when the
+ * document cannot be read.
  */
-function learningPaths(manifest, base) {
-  const files = Array.isArray(manifest.files) ? manifest.files : [];
+function slugLabel(slug) {
+  return slug.split("-").filter(Boolean)
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
+}
+
+function pathFiles(manifest) {
+  const files = Array.isArray(manifest && manifest.files) ? manifest.files : [];
+  return files.filter((file) => typeof file === "string"
+    && /^02-workshops\/path-([a-z0-9-]+)\.md$/.test(file));
+}
+
+function manifestTitles(manifest) {
+  const titles = {};
+  const entries = Array.isArray(manifest && manifest.programs) ? manifest.programs
+    : (Array.isArray(manifest && manifest.learning_paths) ? manifest.learning_paths : []);
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue;
+    const path = String(entry.path || entry.file || "");
+    const title = String(entry.title || entry.name || "").trim();
+    if (path && title) titles[path] = title;
+  }
+  const map = manifest && manifest.program_titles;
+  if (map && typeof map === "object") {
+    for (const [path, title] of Object.entries(map)) {
+      if (path && title) titles[path] = String(title);
+    }
+  }
+  return titles;
+}
+
+function headingTitle(markdown) {
+  for (const raw of String(markdown || "").split(/\r?\n/)) {
+    const match = /^#\s+(.+?)\s*#*\s*$/.exec(raw.trim());
+    if (match) return match[1].trim();
+  }
+  return "";
+}
+
+function learningPaths(manifest, base, titles = {}) {
+  const fromManifest = manifestTitles(manifest);
   const found = [];
-  for (const file of files) {
-    if (typeof file !== "string") continue;
-    const match = /^02-workshops\/path-([a-z0-9-]+)\.md$/.exec(file);
-    if (!match) continue;
-    const slug = match[1];
+  for (const file of pathFiles(manifest)) {
+    const slug = /^02-workshops\/path-([a-z0-9-]+)\.md$/.exec(file)[1];
     found.push({
       id: slug,
-      title: titleFromSlug(slug),
+      title: titles[file] || fromManifest[file] || slugLabel(slug),
       path: file,
       url: base ? `${base}/docs/02-workshops/path-${slug}/` : "",
     });
@@ -125,16 +165,68 @@ function learningPaths(manifest, base) {
   return found;
 }
 
-const SPECIAL_TITLES = {
-  "iot-embedded": "IoT & Embedded",
-  "ce-english": "CE English",
-  "ai": "AI",
-  "ctf": "CTF",
-};
+function rawBaseOf(url) {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.replace(/\/[^/]*$/, "");
+    return `${parsed.origin}${path}/`;
+  } catch {
+    return "";
+  }
+}
 
-function titleFromSlug(slug) {
-  if (SPECIAL_TITLES[slug]) return SPECIAL_TITLES[slug];
-  return slug.split("-").filter(Boolean).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
+function pagesBaseOf(url) {
+  const match = /^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\//.exec(String(url || ""));
+  if (match) return `https://${match[1].toLowerCase()}.github.io/${match[2]}/`;
+  return baseOf(url);
+}
+
+async function fetchText(url, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { accept: "text/markdown, text/plain", "user-agent": "sace-sources-worker" },
+      cf: { cacheTtl: 300, cacheEverything: true },
+    });
+    if (!response.ok) return "";
+    return await response.text();
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cachedText(cacheKey, url, seconds) {
+  const cache = caches.default;
+  const key = new Request(`https://sace-sources.internal/${cacheKey}`, { method: "GET" });
+  const hit = await cache.match(key);
+  if (hit) return await hit.text();
+  const body = await fetchText(url);
+  if (body) {
+    await cache.put(key, new Response(body, {
+      headers: {
+        "content-type": "text/markdown; charset=utf-8",
+        "cache-control": `public, max-age=${seconds}`,
+      },
+    }));
+  }
+  return body;
+}
+
+/** Fetch the first heading of each path doc from GitHub; empty on failure. */
+async function loadDocTitles(files, sourceUrl, seconds) {
+  const base = rawBaseOf(sourceUrl);
+  if (!base) return {};
+  const titles = {};
+  await Promise.all(files.map(async (file) => {
+    const body = await cachedText(`doc:${file}`, `${base}${file}`, seconds);
+    const title = headingTitle(body);
+    if (title) titles[file] = title;
+  }));
+  return titles;
 }
 
 function baseOf(url) {
@@ -186,15 +278,24 @@ async function loadSources(env) {
 }
 
 async function programsPayload(env) {
+  const seconds = ttl(env);
   const { hub } = await loadSources(env);
   const manifest = hub.body;
+  // The manifest is raw (its Pages copy 404s), but students need the rendered
+  // roadmap pages, not a raw markdown URL. When no Pages base is configured,
+  // derive it from the GitHub source URL instead of hardcoding a host.
+  const base = (env.HUB_PAGES_URL || pagesBaseOf(hubUrl(env))).replace(/\/+$/, "");
+  const files = pathFiles(manifest);
+  const titles = await loadDocTitles(files, hubUrl(env), seconds);
+  const paths = learningPaths(manifest, base, titles);
   return {
     ok: true,
     source: hubUrl(env),
+    pages: base,
     cached: hub.cached,
     version: manifest.version || "",
-    count: learningPaths(manifest, baseOf(hubUrl(env))).length,
-    programs: learningPaths(manifest, baseOf(hubUrl(env))),
+    count: paths.length,
+    programs: paths,
     communities: (manifest.communities || []).map((c) => ({
       id: c.id || "", doc: c.doc || "",
     })),
@@ -277,10 +378,12 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        const { hub, calendar } = await loadSources(env);
-        const paths = learningPaths(hub.body, baseOf(hubUrl(env))).length;
-        const slots = proposals(calendar.body).length;
-        console.log(`warmed: ${paths} paths, ${slots} proposed slots`);
+        const [programs, calendar] = await Promise.all([
+          programsPayload(env),
+          calendarPayload(env, 7),
+        ]);
+        const slots = proposals(await (await loadSources(env)).calendar.body).length;
+        console.log(`warmed: ${programs.count} paths, ${slots} proposed slots`);
         if (env.HEALTHCHECK_URL) {
           await fetch(env.HEALTHCHECK_URL, { method: "GET" });
         }

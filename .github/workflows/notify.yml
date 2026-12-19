@@ -1,4 +1,10 @@
-name: SACE daily digest (no host)
+name: SACE daily digest (Python health check)
+
+# Live delivery now runs in the Cloudflare Worker (worker-bot/, cron 06:00 UTC).
+# This job stays as a host-free check of the Python source of truth: DRY_RUN
+# routes every adapter to MockAdapter, so it cannot double-send a digest or a
+# reminder while the Worker is live. Remove DRY_RUN only when the Worker is
+# deliberately paused.
 
 on:
   schedule:
@@ -19,6 +25,7 @@ jobs:
           python-version: '3.13'
       - name: Send digest + due reminders
         env:
+          DRY_RUN: 'true'
           ADAPTERS: ${{ vars.ADAPTERS || 'bale' }}
           BALE_TOKEN: ${{ secrets.BALE_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

@@ -14,8 +14,10 @@ compatibility_date = "2026-09-01"
 # Variables are non-secret and safe to commit. Override per environment in the
 # dashboard if the Pages domain ever changes.
 [vars]
-HUB_SOURCE = "https://shaiinarab.github.io/sace-hub/manifest.json"
-CALENDAR_SOURCE = "https://shaiinarab.github.io/sace-calendar/calendar.json"
+HUB_SOURCE = "https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json"
+CALENDAR_SOURCE = "https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json"
+# Links always point to rendered Pages pages, even though the manifest is raw.
+HUB_PAGES_URL = "https://shaiinarab.github.io/sace-hub/"
 CACHE_TTL_SECONDS = "900"
 
 [observability]

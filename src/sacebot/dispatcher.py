@@ -18,13 +18,13 @@ log = logging.getLogger(__name__)
 
 HELP = """🤖 ربات انجمن علمی مهندسی کامپیوتر
 
-دستورها:
-/start — شروع و معرفی
+از دکمه‌های زیر استفاده کنید (دستورها: هم کار می‌کنند):
+/start — شروع و منوی اصلی
 /events — رویدادهای پیش رو
-/next — نزدیکترین رویداد
-/calendar — تقویم در مینیاپ
+/next — نزدیک‌ترین رویداد
+/calendar — تقویم در مینی‌اپ
 /ics — اشتراک در تقویم گوشی
-/status — وضعیت GitHub Actions
+/status — وضعیت ربات
 /programs — مسیرهای یادگیری درگاه (خوانده‌شده از manifest درگاه)
 /subscribe — انتخاب موضوع‌های مورد علاقه
 /mytracks — موضوع‌های من
@@ -34,8 +34,8 @@ HELP = """🤖 ربات انجمن علمی مهندسی کامپیوتر
 برای ادمین: /broadcast <متن>"""
 
 START = """سلام! 👋
-من ربات انجمن هستم. رویدادها و یادآورها را در اختیارت میگذارم.
-برای دیدن دستورها /help را بفرست."""
+من ربات انجمن هستم. رویدادها و یادآورها را در اختیارت می‌گذارم.
+برای ادامه یکی از دکمه‌های زیر را بزن."""
 
 
 class Dispatcher:
@@ -172,7 +172,8 @@ class Dispatcher:
         should stop being advertised. Failures are reported as a plain message —
         a chat command must never surface a traceback.
         """
-        from .sources import SourceError, base_url, programs, read_source
+        from .sources import (SourceError, base_url, programs, read_doc_titles,
+                              read_source)
 
         try:
             manifest = read_source(
@@ -185,7 +186,21 @@ class Dispatcher:
             self.reply(incoming, f"فهرست مسیرها در دسترس نیست: {exc}")
             return
 
-        items = programs(manifest, base_url(self.settings.hub_source_url))
+        # The manifest lives on raw main (Pages 404s), but the links students
+        # follow must be the rendered Pages roadmaps. A file:// source has no
+        # web base, so offline tests keep printing titles only.
+        if self.settings.hub_source_url.startswith(("http://", "https://")):
+            base = self.settings.hub_pages_url
+        else:
+            base = base_url(self.settings.hub_source_url)
+        titles = read_doc_titles(
+            manifest,
+            self.settings.hub_source_url,
+            ttl_seconds=self.settings.sources_ttl_seconds,
+            cache_dir=self.settings.sources_cache_dir,
+            offline=self.settings.sources_offline,
+        )
+        items = programs(manifest, base, titles)
         if not items:
             self.reply(incoming, "مسیری در درگاه ثبت نشده است.")
             return
@@ -214,7 +229,13 @@ class Dispatcher:
             else:
                 self.reply(incoming, text)
         elif data.startswith("cal:"):
-            self.reply(incoming, self.settings.web_app_url or "تقویم هنوز تنظیم نشده است.")
+            action = data.split(":", 1)[1]
+            handler = getattr(self, f"_cmd_{action}", None)
+            if action in {"start", "help", "events", "next", "calendar", "ics",
+                          "programs", "status", "subscribe", "unsubscribe", "mytracks"} and handler:
+                handler(incoming, "")
+            else:
+                self.reply(incoming, "درخواست نامشخص.")
         elif data.startswith("sub:"):
             self._apply_subscribe(incoming, data[4:])
         elif data.startswith("unsub:"):
@@ -232,15 +253,25 @@ class Dispatcher:
             greeting = f"سلام {name} 👋\n" if name else ""
             self.reply(incoming, greeting + "دادههای مینیاپ دریافت شد. از /events استفاده کنید.")
 
-    def _cmd_start(self, incoming, _text: str) -> None:
-        keyboard = [[{"text": "📅 رویدادها", "callback_data": "cal:events"},
-                     {"text": "ℹ️ راهنما", "callback_data": "cal:help"}]]
+    def _menu_keyboard(self) -> list[list[dict]]:
+        keyboard = [
+            [{"text": "📅 رویدادهای پیش رو", "callback_data": "cal:events"},
+             {"text": "⏭ نزدیک‌ترین رویداد", "callback_data": "cal:next"}],
+            [{"text": "🔔 اشتراک موضوع‌ها", "callback_data": "cal:subscribe"},
+             {"text": "📋 موضوع‌های من", "callback_data": "cal:mytracks"}],
+            [{"text": "🧭 مسیرهای یادگیری", "callback_data": "cal:programs"},
+             {"text": "📲 اشتراک تقویم گوشی", "callback_data": "cal:ics"}],
+            [{"text": "ℹ️ راهنما", "callback_data": "cal:help"}],
+        ]
         if self.settings.web_app_url:
-            keyboard.append([keyboard_button("🌐 باز کردن تقویم", self.settings.web_app_url)])
-        self.reply(incoming, START, keyboard)
+            keyboard[3].append(keyboard_button("🌐 باز کردن تقویم", self.settings.web_app_url))
+        return keyboard
+
+    def _cmd_start(self, incoming, _text: str) -> None:
+        self.reply(incoming, START, self._menu_keyboard())
 
     def _cmd_help(self, incoming, _text: str) -> None:
-        self.reply(incoming, HELP)
+        self.reply(incoming, HELP, self._menu_keyboard())
 
     def _cmd_events(self, incoming, _text: str) -> None:
         events = upcoming(self.events, days=self.settings.digest_days)

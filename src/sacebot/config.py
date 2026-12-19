@@ -77,8 +77,11 @@ class Settings:
     # --- sources the bot reads (as opposed to writes) -----------------------
     # Defaults point at the published GitHub Pages documents so a stock install
     # works; both accept file:// paths so CI and tests stay offline.
-    hub_source_url: str = "https://shaiinarab.github.io/sace-hub/manifest.json"
-    calendar_source_url: str = "https://shaiinarab.github.io/sace-calendar/calendar.json"
+    hub_source_url: str = "https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json"
+    # Read the manifest from raw main (Pages 404s), but hand students rendered
+    # Pages roadmap links, not raw markdown URLs.
+    hub_pages_url: str = "https://shaiinarab.github.io/sace-hub/"
+    calendar_source_url: str = "https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json"
     # The shared programme feed served by sace-api (iCalendar). Empty means the
     # feature is off, so a stock install keeps behaving exactly as it did.
     sace_api_url: str = ""
@@ -126,9 +129,11 @@ class Settings:
             admin_ids=_as_ints(get("ADMIN_IDS")),
             digest_days=_as_int(get("DIGEST_DAYS"), 7),
             hub_source_url=get("HUB_SOURCE_URL").strip()
-            or "https://shaiinarab.github.io/sace-hub/manifest.json",
+            or "https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json",
+            hub_pages_url=get("HUB_PAGES_URL").strip()
+            or "https://shaiinarab.github.io/sace-hub/",
             calendar_source_url=get("CALENDAR_SOURCE_URL").strip()
-            or "https://shaiinarab.github.io/sace-calendar/calendar.json",
+            or "https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json",
             sace_api_url=get("SACE_API_URL").strip(),
             sources_cache_dir=_path(get("SOURCES_CACHE_DIR"), "state/sources"),
             sources_ttl_seconds=_as_int(get("SOURCES_TTL_SECONDS"), 900),

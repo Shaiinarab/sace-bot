@@ -1,0 +1,41 @@
+# Cloudflare Worker that runs the SACE bot: Bale + Telegram, webhook + cron.
+#
+# Deploy from this repo with the Cloudflare token in ../.env:
+#   python3 scripts/deploy-cloudflare.py
+# The same deploy runs in CI (.github/workflows/deploy-worker.yml) when
+# CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are repository secrets.
+
+name = "sace-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Non-secret defaults. Secrets (BALE_TOKEN, TELEGRAM_TOKEN, WEBHOOK_SECRET,
+# ADMIN_IDS, chat ids) are set with `wrangler secret put` by the deploy script —
+# they must never appear here or in git.
+[vars]
+ADAPTERS = "bale,telegram"
+ANNOUNCE_CHAT_ID = ""
+DIGEST_DAYS = "7"
+REMINDER_MINUTES = "1440,60"
+REMINDER_WINDOW_MINUTES = "10"
+EVENTS_URL = "https://raw.githubusercontent.com/Shaiinarab/sace-bot/main/web/events.json"
+CALENDAR_ICS_URL = "https://raw.githubusercontent.com/Shaiinarab/sace-bot/main/web/calendar.ics"
+HUB_SOURCE = "https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json"
+# Read the manifest from raw main; link to the rendered roadmap pages on Pages.
+HUB_PAGES_URL = "https://shaiinarab.github.io/sace-hub/"
+# Proposed slots are read here for "planned this month" notices.
+CALENDAR_SOURCE = "https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json"
+WEB_APP_URL = ""
+
+# The three state documents the Python bot keeps under state/*.json.
+[[kv_namespaces]]
+binding = "SACE_BOT_KV"
+id = "b08db64a31e44ad2936211bbf33ae245"
+
+[observability]
+enabled = true
+
+# 06:00 UTC = 09:30 Tehran, the daily digest.
+# Every 10 minutes matches the reminder window so a skipped tick is tolerated.
+[triggers]
+crons = ["0 6 * * *", "*/10 * * * *"]

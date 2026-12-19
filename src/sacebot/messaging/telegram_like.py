@@ -115,6 +115,15 @@ class TelegramLikeAdapter(Adapter):
         self._call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text})
         return True
 
+    def set_my_settings(self, settings: dict) -> bool:
+        """Bot API 10.5 (Telegram) / Bale: change bot settings from code.
+
+        Callers pass only the fields the messenger understands; unspecified
+        settings stay unchanged.
+        """
+        self._call("setMySettings", settings)
+        return True
+
     def answer_inline_query(self, query_id: str, results: list[dict], *,
                             cache_time: int = 0, next_offset: str = "") -> bool:
         """Bot API inline mode: answer a query typed in any chat (@bot ...).

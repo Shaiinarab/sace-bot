@@ -214,6 +214,10 @@ class SetupBotCommandTests(unittest.TestCase):
                 self.calls.append(("menu", url))
                 return True
 
+            def set_my_settings(self, settings):
+                self.calls.append(("settings", settings))
+                return True
+
         recorder = Recorder()
         settings = Settings(adapters=("telegram",), telegram_token=TOKEN,
                             web_app_url="https://example.test/app")
@@ -222,6 +226,7 @@ class SetupBotCommandTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(recorder.calls, [
             ("commands", ""), ("commands", "fa"), ("menu", "https://example.test/app"),
+            ("settings", {"supports_inline_queries": True, "can_join_groups": True}),
         ])
 
     def test_no_telegram_adapter_fails_closed(self):

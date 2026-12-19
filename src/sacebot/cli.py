@@ -31,6 +31,40 @@ def context(settings: Settings) -> tuple[list, list, Dispatcher]:
     return adapters, events, Dispatcher(adapters, events, settings)
 
 
+def _ics_events(settings: Settings, events: list):
+    """Events for the published .ics: local records plus the shared programme feed.
+
+    `export-ics` has always done this. `sync` used to render calendar.ics from
+    local events only, so running it silently deleted every shared milestone
+    from the published feed. Both paths now use the same merge, and a missing
+    feed is an error — never publish a calendar that quietly lost events.
+    """
+    if not settings.sace_api_url:
+        return events, ""
+    from .api import FeedError, merge_shared, shared_events
+    from .sources import SourceError
+
+    try:
+        shared = shared_events(
+            settings.sace_api_url,
+            cache_dir=settings.sources_cache_dir,
+            ttl_seconds=settings.sources_ttl_seconds,
+            offline=settings.sources_offline,
+        )
+    except (SourceError, FeedError) as exc:
+        raise RuntimeError(str(exc)) from exc
+    result = merge_shared(events, shared)
+    return result.merged, result.summary_fa()
+
+
+def _with_shared_ics(bridges: list, merged: list) -> list:
+    """Point only the .ics bridge at the merged events; other bridges stay local."""
+    for bridge in bridges:
+        if bridge.name.endswith("calendar.ics"):
+            bridge.render = lambda existing, _events, merged=merged, render=bridge.render: render(existing, merged)
+    return bridges
+
+
 def cmd_poll(args, settings: Settings) -> int:
     adapters, events, dispatcher = context(settings)
     if not adapters:
@@ -121,7 +155,7 @@ def cmd_actions(args, settings: Settings) -> int:
 
 
 def cmd_setup_bot(args, settings: Settings) -> int:
-    """One-shot Telegram Bot API setup: command menu + Mini App menu button.
+    """One-shot bot setup: command menu (+ Telegram Mini App menu button).
 
     These are bot settings, not messages, so they are registered explicitly
     rather than on every update. Nothing here needs a chat id.
@@ -129,8 +163,10 @@ def cmd_setup_bot(args, settings: Settings) -> int:
     adapters, _, _ = context(settings)
     telegram = [a for a in adapters if a.name == "telegram"
                 and hasattr(a, "set_my_commands")]
-    if not telegram:
-        print("no Telegram adapter configured — set ADAPTERS=telegram and TELEGRAM_BOT_TOKEN",
+    bale = [a for a in adapters if a.name == "bale"
+            and hasattr(a, "set_my_commands")]
+    if not telegram and not bale:
+        print("no Telegram/Bale adapter configured — set ADAPTERS and a bot token",
               file=sys.stderr)
         return 2
     menu_url = getattr(args, "menu_url", "") or settings.web_app_url
@@ -140,9 +176,24 @@ def cmd_setup_bot(args, settings: Settings) -> int:
             adapter.set_my_commands()
             adapter.set_my_commands("fa")
             adapter.set_chat_menu_button(menu_url)
+            if hasattr(adapter, "set_my_settings"):
+                adapter.set_my_settings({"supports_inline_queries": True, "can_join_groups": True})
             print(f"{adapter.name}: command menu registered (default + fa)")
             print(f"{adapter.name}: menu button "
                   f"{'set to Mini App' if menu_url else 'reset to commands'}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"{adapter.name}: failed ({type(exc).__name__})", file=sys.stderr)
+            ok = False
+    for adapter in bale:
+        try:
+            adapter.set_my_commands()
+            if hasattr(adapter, "set_my_settings"):
+                adapter.set_my_settings({
+                    "can_join_groups": True,
+                    "has_topics_enabled": False,
+                    "allows_users_to_create_topics": False,
+                })
+            print("bale: command menu registered")
         except Exception as exc:  # noqa: BLE001
             print(f"{adapter.name}: failed ({type(exc).__name__})", file=sys.stderr)
             ok = False
@@ -251,6 +302,15 @@ def _offenders(sync, events, bridges) -> list[tuple]:
 def cmd_sync(args, settings: Settings) -> int:
     """Regenerate every derived artifact from config/events.json."""
     sync, events, bridges = _bridges(settings, getattr(args, "calendar", ""))
+    try:
+        merged, summary = _ics_events(settings, events)
+    except RuntimeError as exc:
+        print(f"cannot read the shared feed; refusing to publish a calendar without it: {exc}",
+              file=sys.stderr)
+        return 1
+    _with_shared_ics(bridges, merged)
+    if summary:
+        print(summary)
     offenders = _offenders(sync, events, bridges)
     if offenders and not getattr(args, "force", False):
         print("refusing to publish events inside a blackout window:", file=sys.stderr)
@@ -269,6 +329,13 @@ def cmd_sync(args, settings: Settings) -> int:
 def cmd_check(args, settings: Settings) -> int:
     """Fail when a published artifact has drifted from the canonical file."""
     sync, events, bridges = _bridges(settings, getattr(args, "calendar", ""))
+    try:
+        merged, _summary = _ics_events(settings, events)
+    except RuntimeError as exc:
+        print(f"cannot read the shared feed; cannot verify calendar.ics: {exc}",
+              file=sys.stderr)
+        return 1
+    _with_shared_ics(bridges, merged)
     results = sync.check(bridges, events)
     offenders = _offenders(sync, events, bridges)
 
@@ -296,9 +363,9 @@ def cmd_sources(args, settings: Settings) -> int:
     how the bot learns what the portal and the calendar currently say, and it must
     never be able to change them.
     """
-    from .sources import (SourceError, proposals, read_source, schedule_rows,
-                          summary, upcoming, verify_calendar, verify_cross,
-                          verify_manifest)
+    from .sources import (SourceError, proposals, read_doc_titles, read_source,
+                          schedule_rows, summary, upcoming, verify_calendar,
+                          verify_cross, verify_manifest)
 
     hub_url = getattr(args, "hub", "") or settings.hub_source_url
     calendar_url = getattr(args, "calendar", "") or settings.calendar_source_url
@@ -321,7 +388,13 @@ def cmd_sources(args, settings: Settings) -> int:
 
     problems = (verify_manifest(hub) + verify_calendar(calendar)
                 + verify_cross(hub, calendar))
-    report = summary(hub, calendar)
+    titles = read_doc_titles(
+        hub, hub_url,
+        ttl_seconds=settings.sources_ttl_seconds,
+        cache_dir=settings.sources_cache_dir,
+        offline=offline,
+    )
+    report = summary(hub, calendar, titles)
     week = getattr(args, "days", 7)
     upcoming_slots = upcoming(calendar, days=week)
 

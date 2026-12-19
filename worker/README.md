@@ -18,7 +18,7 @@ file supplies the joins.
 |---|---|
 | `/` | Service card: name and route list |
 | `/health` | `{ ok: true, time }` — safe to point an uptime check at |
-| `/programs` | Learning paths derived from the manifest (`02-workshops/path-<slug>.md`), plus `communities` and `four_year_roadmap` |
+| `/programs` | Learning paths derived from the manifest (`02-workshops/path-<slug>.md`) with each title read from the document's H1 on GitHub, plus `communities` and `four_year_roadmap` |
 | `/manifest` | The hub manifest, unchanged |
 | `/calendar?days=7` | Proposed slots inside the window, plus `schedule[]` |
 | `/calendar.json` | The calendar document, unchanged |
@@ -31,7 +31,8 @@ clients that want the raw document.
 - **No invented dates.** A proposed slot keeps `date: null` and
   `status: "proposed-unconfirmed"`. There is no route that promotes a proposal to
   a booking; that stays a human decision in `calendar.json`.
-- **No writes.** The Worker only `GET`s two URLs.
+- **No hardcoded data.** Paths come from the manifest; their human titles come from the path markdown files on GitHub, fetched and cached at the edge. A slug-derived label is used only when a document cannot be read.
+- **No writes.** The Worker only `GET`s the hub and calendar documents and their path markdown files.
 - **No silent failure.** Upstream problems return `502` with `{ ok: false, error }`;
   unknown routes `404`; non-GET `405`. A page of HTML from a misconfigured Pages
   URL is reported as "did not return JSON", not parsed as an empty document.
@@ -60,8 +61,8 @@ skips otherwise.
 
 | Var | Default | Meaning |
 |---|---|---|
-| `HUB_SOURCE` | Pages manifest URL | Hub manifest to read |
-| `CALENDAR_SOURCE` | Pages calendar URL | Calendar to read |
+| `HUB_SOURCE` | raw `main` manifest URL | Hub manifest to read (its Pages copy currently 404s) |
+| `CALENDAR_SOURCE` | raw `main` calendar URL | Calendar to read |
 | `CACHE_TTL_SECONDS` | `900` | Edge cache lifetime |
 | `HEALTHCHECK_URL` | unset | Optional ping after each cron warm |
 

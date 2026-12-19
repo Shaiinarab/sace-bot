@@ -1,0 +1,11 @@
+{
+  "name": "sace-telegram-bot",
+  "private": true,
+  "type": "module",
+  "description": "Telegram-only SACE bot Worker. No runtime dependencies — Cloudflare provides fetch, KV and cron.",
+  "scripts": {
+    "dev": "wrangler dev --config wrangler.toml",
+    "deploy": "wrangler deploy --config wrangler.toml",
+    "test": "node --test test/"
+  }
+}

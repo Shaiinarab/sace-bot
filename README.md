@@ -16,7 +16,7 @@
 ## ۱. شروع سریع (Mint)
 
 ```bash
-cd projects/sace-bot
+cd projects/Uni/association/bot/sace-bot
 cp .env.example .env
 # .env را ویرایش کنید: BALE_TOKEN و ANNOUNCE_CHAT_ID را پر کنید
 python3 -m sacebot doctor                 # بررسی آفلاین (بدون توکن هم کار میکند)
@@ -50,7 +50,7 @@ termux-wake-unlock           # وقتی میخواهید متوقف شود
 برای ارسال خودکار بدون پردازش دائمی، `cronie` نصب و این خط را اضافه کنید:
 
 ```
-0 * * * * cd /home/shai/personal/projects/projects/sace-bot && PYTHONPATH=src python3 -m sacebot once >> state/cron.log 2>&1
+0 * * * * cd /home/shai/personal/projects/projects/Uni/association/bot/sace-bot && PYTHONPATH=src python3 -m sacebot once >> state/cron.log 2>&1
 ```
 
 > نکته: polling روی تلفن به باتری و wake lock وابسته است. برای اطلاعرسانی صرف، حالت `once` + cron کافی و پایدارتر است.
@@ -180,6 +180,71 @@ PYTHONPATH=src python3 -m sacebot sources \
 - `.github/workflows/deploy-worker.yml` — فقط وقتی `worker/**` عوض شود؛ بدون
   `CLOUDFLARE_API_TOKEN` با یک notice رد می‌شود، نه با خطای قرمز.
 
+#### ربات‌های دوگانهٔ v2 — `bots/telegram/` و `bots/bale/` (وضعیت فعلی)
+
+معماری فعلی دو Worker جدا است، هر کدام با KV، رازها و وب‌هوک مستقل:
+
+- تلگرام: `https://sace-telegram-bot.shahino3ozone1353.workers.dev`
+- بله: `https://sace-bale-bot.shahino3ozone1353.workers.dev`
+
+هر دو با تک‌کران `*/10 * * * *` اجرا می‌شوند؛ یادآوری و پایش پیشنهادها در هر تیک و
+خلاصهٔ روزانه فقط یک بار در ساعت ۰۶:۰۰ UTC. کد مشترک در `shared/` است و هر دو ربات
+از همان استفاده می‌کنند.
+
+موضوع‌های قابل دنبال کردن در `/topics` از منبع حقیقت هاب خوانده می‌شوند:
+`internal/site/site.go` (مسیرهای یادگیری)، `bootcamps.md` (بوت‌کمپ‌ها) و
+`sace-calendar` (رویدادهای پیشنهادی). پیشنهادها فقط «موضوع قابل دنبال کردن» هستند و تا
+پذیرش و رزرو زمان در `/events` نمایش داده نمی‌شوند.
+
+```bash
+python3 scripts/deploy-bots.py --skip-secrets          # فقط کد دو Worker را deploy کن
+python3 scripts/deploy-bots.py                         # deploy + تنظیم رازها
+python3 scripts/setup-webhooks.py                      # ثبت وب‌هوک هر دو ربات
+cd bots/telegram && node --test test/
+cd ../bale && node --test test/
+```
+
+اگر اتصال مستقیم به Cloudflare برقرار نشد (اینترنت ایران)، deploy را با پروکسی اجرا کنید:
+`HTTPS_PROXY=http://127.0.0.1:10808 python3 scripts/deploy-bots.py --skip-secrets`.
+جزئیات معماری: `docs/architecture-v2.md`.
+
+#### نسخهٔ قدیمی روی Cloudflare — `worker-bot/` (تاریخی)
+
+همان منطق پایتون (`src/sacebot`) منبع حقیقت رویدادها و قالببندی است؛ اجرای
+همیشهروبش در Worker دوم (`worker-bot/`) است: وب هوک بله و تلگرام، خلاصهٔ روزانه
+(۰۶:۰۰ UTC = ۰۹:۳۰ تهران) و یادآوریها (هر ۱۰ دقیقه) با Cron، و حالت در KV
+(`bot:subscribers`، `bot:reminders`، `bot:runs`). پیامرسانها از طریق همان توکنهای
+`.env` بهعنوان Worker secret تنظیم میشوند؛ توکن Cloudflare تنها برای deploy است.
+
+```bash
+python3 scripts/deploy-cloudflare.py --dry-run  # بررسی تنظیمات بدون deploy
+python3 scripts/deploy-cloudflare.py            # deploy هر دو Worker + secretها
+python3 scripts/setup-webhooks.py               # ثبت /webhook/bale و /webhook/telegram
+cd worker-bot && npm test                        # ۸ تست رفتاری، بدون شبکه و توکن
+```
+
+`notify.yml` حالا فقط یک چک سلامت پایتون با `DRY_RUN=true` است تا پیام تکراری
+ارسال نشود؛ ارسال زنده بر عهدهٔ Cron همان Worker است. جزئیات و محدودیتهای
+احراز تحویل زنده در `worker-bot/README.md`.
+
+نشانیهای مستقرشده: `https://sace-sources.sace-bot.workers.dev` و
+`https://sace-bot.sace-bot.workers.dev` — هر دو در مسیر `/health` پاسخ ۲۰۰ میدهند.
+وب هوک بله و تلگرام روی مسیرهای `/webhook/{bale,telegram}` همان Worker ثبت شدهاند
+(`python3 scripts/setup-webhooks.py`). منابع از `raw.githubusercontent.com` خوانده
+میشوند چون نسخهٔ Pages مانیفست درگاه ۴۰۰/۴۰۴ میدهد.
+
+`/programs` لینکهای مسیرها را به صفحات GitHub Pages میدهد (مانیفست از `raw main`
+خوانده میشود چون نسخهٔ Pages آن ۴۰۴ است): ۱۴ مسیر، از جمله `Ai`، `Quantum` و
+`IoT & Embedded`. `/subscribe` اکنون همهٔ موضوعها **و** تمام ۱۴ مسیر را فهرست
+میکند؛ کاربر میتواند مثلاً `Quantum` را دنبال کند و قبل از ساخته شدن بنر رویداد،
+وقتی رویدادی در این ماه برای آن مسیر پیشنهاد شود، پیام بگیرد. چنین پیامی فقط به
+مشترکهای مرتبط میرود، عبارت «پیشنهاد است، نه تاریخ قطعی» دارد و با امضای ذخیرهشده
+در KV دوباره ارسال نمیشود.
+
+نکتهٔ تازه: `sacebot sync` پیشتر `calendar.ics` را فقط از رویدادهای محلی مینوشت
+و رویدادهای خوراک مشترک را حذف میکرد. حالا همان ادغام `export-ics` را انجام میدهد
+و اگر خوراک در دسترس نباشد، انتشار را متوقف میکند (نه اینکه تقویم ناقص بدهد).
+
 دو نکته که با آزمون واقعی پیدا شدند و در کد محافظت شده‌اند:
 
 - **`DTSTAMP` را از ساعت دیواری نمی‌گیریم.** قبلاً `now()` بود، پس فایل در هر اجرا یک بایت تفاوت
@@ -292,6 +357,10 @@ PYTHONPATH=src python3 -m sacebot setup-bot
 - **منوی دستورها**: فهرست دستورها با توضیح فارسی کنار جعبه ورودی ظاهر میشود.
 - **دکمه منو**: با `WEB_APP_URL` یا `--menu-url` دکمهٔ ثابت تقویم را باز میکند؛
   بدون آدرس، به حالت پیشفرض `commands` برمیگردد تا لینک مرده باز نشود.
+- **دیپ‌لینک**: `/start next`، `/start subscribe`، `/start ev_<id>` و مانند آن
+  مستقیم به همان صفحه می‌روند.
+- **دکمه‌های رنگی و کپی**: دکمه‌های اصلی `style` دارند (پشتیبانی تلگرام و بله) و
+  `/ics` دکمهٔ «کپی لینک تقویم» (`copy_text`) نشان می‌دهد.
 - `setMyCommands` و `setChatMenuButton` تنها روی آداپتر تلگراماند؛ بله پارامتر
   ناشناخته دریافت نمیکند.
 

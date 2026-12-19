@@ -1,0 +1,11 @@
+{
+  "name": "sace-bot-worker",
+  "private": true,
+  "type": "module",
+  "description": "Serverless Bale + Telegram bot for SACE. No runtime dependencies — Cloudflare provides fetch, KV and cron.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/"
+  }
+}

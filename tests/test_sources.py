@@ -143,13 +143,39 @@ class ReadSourceTests(unittest.TestCase):
 
 class ProgramTests(unittest.TestCase):
     def test_derives_paths_from_the_manifest(self):
-        items = programs(HUB, "https://example.github.io/sace-hub")
+        titles = {
+            "02-workshops/path-ai.md": "AI",
+            "02-workshops/path-ce-english.md": "CE English",
+            "02-workshops/path-iot-embedded.md": "IoT & Embedded",
+        }
+        items = programs(HUB, "https://example.github.io/sace-hub", titles)
         self.assertEqual([p.id for p in items], ["ai", "ce-english", "iot-embedded"])
         self.assertEqual(items[0].title, "AI")
         self.assertEqual(items[1].title, "CE English")
         self.assertEqual(items[2].title, "IoT & Embedded")
         self.assertEqual(items[0].url,
                          "https://example.github.io/sace-hub/docs/02-workshops/path-ai/")
+
+    def test_reads_titles_from_the_documents_not_a_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "02-workshops").mkdir()
+            (root / "02-workshops" / "path-ai.md").write_text(
+                "# AI\n\ntext\n", encoding="utf-8")
+            (root / "02-workshops" / "path-iot-embedded.md").write_text(
+                "# IoT & Embedded\n\ntext\n", encoding="utf-8")
+            (root / "02-workshops" / "path-ce-english.md").write_text(
+                "# CE English\n\ntext\n", encoding="utf-8")
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(HUB), encoding="utf-8")
+            titles = sources.read_doc_titles(HUB, f"file://{manifest_path}")
+            items = programs(HUB, titles=titles)
+        self.assertEqual([p.title for p in items], ["AI", "CE English", "IoT & Embedded"])
+
+    def test_falls_back_to_slug_when_documents_are_missing(self):
+        items = programs(HUB)
+        self.assertEqual(items[0].title, "Ai")
+        self.assertEqual(items[0].url, "")
 
     def test_ignores_non_path_entries(self):
         manifest = {"files": ["02-workshops/README.md", "07-roadmap/README.md",

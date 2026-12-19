@@ -34,8 +34,8 @@ jobs:
     timeout-minutes: 10
 
     env:
-      HUB_SOURCE: https://shaiinarab.github.io/sace-hub/manifest.json
-      CALENDAR_SOURCE: https://shaiinarab.github.io/sace-calendar/calendar.json
+      HUB_SOURCE: https://raw.githubusercontent.com/Shaiinarab/sace-hub/main/manifest.json
+      CALENDAR_SOURCE: https://raw.githubusercontent.com/Shaiinarab/sace-calendar/main/calendar.json
       DAYS: ${{ github.event.inputs.days || '14' }}
 
     steps:

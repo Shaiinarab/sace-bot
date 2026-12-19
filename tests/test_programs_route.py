@@ -41,12 +41,17 @@ class ProgramsRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "manifest.json"
             path.write_text(json.dumps(MANIFEST), encoding="utf-8")
+            docs = Path(tmp) / "02-workshops"
+            docs.mkdir()
+            (docs / "path-ai.md").write_text("# AI\n\nbody\n", encoding="utf-8")
+            (docs / "path-iot-embedded.md").write_text(
+                "# IoT & Embedded\n\nbody\n", encoding="utf-8")
             adapter, dispatcher = build(f"file://{path}")
             dispatcher.handle(message())
         self.assertEqual(len(adapter.sent), 1)
         text = adapter.sent[0].text
         self.assertIn("AI", text)
-        # The ampersand title proves special cases are honoured, not str.title().
+        # Titles come from the GitHub/checkout document headings, not a title map.
         self.assertIn("IoT & Embedded", text)
         self.assertNotIn("README", text)
         # A `file://` hub has no web base, so no links are printed. Asserted
